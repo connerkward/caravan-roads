@@ -1,0 +1,79 @@
+{
+  "mod_id": "tradewind_caravan_roads",
+  "display_name": "Caravan Roads",
+  "slug": "caravan-roads",
+  "summary": "A server-side add-on for Country Roads that records its village road network as a saved, queryable graph with an add-on API.",
+  "license_id": "MIT",
+  "version_from": "gradle.properties",
+  "jar": "build/libs/caravanroads-neoforge-1.21.1-{version}.jar",
+  "client_side": "unsupported",
+  "server_side": "required",
+  "modrinth_categories": [
+    "worldgen",
+    "library"
+  ],
+  "curseforge_categories": [
+    "World Gen",
+    "Server Utility"
+  ],
+  "dependencies": [
+    {
+      "name": "Country Roads",
+      "modrinth": null,
+      "curseforge": "country-roads",
+      "curseforge_project_id": 1777943,
+      "type": "required",
+      "note": "Not on Modrinth (searched 2026-12-15); All Rights Reserved, third-party distribution off on CurseForge. Declared only, never bundled."
+    }
+  ],
+  "links": {
+    "source": "https://github.com/connerkward/caravan-roads",
+    "issues": "https://github.com/connerkward/caravan-roads/issues"
+  },
+  "listing": {
+    "modrinth": "publish/MODRINTH.md",
+    "curseforge": "publish/CURSEFORGE.md",
+    "changelog": "publish/CHANGELOG.md",
+    "icon": "publish/icon-512.png"
+  },
+  "gallery": [
+    {
+      "file": "caravan-roads-01-bridge-crossing.png",
+      "title": "Road bridge between two villages",
+      "description": "A Country Roads road crossing a river; Caravan Roads records it as one edge of the road graph."
+    },
+    {
+      "file": "caravan-roads-02-road-over-river.png",
+      "title": "Crossing and approach",
+      "description": "The same road from the far bank, with its terrain-following centreline continuing inland."
+    },
+    {
+      "file": "caravan-roads-03-road-through-hills.png",
+      "title": "Road through hills",
+      "description": "A planned route painted across rolling terrain; its length and sign distance are stored per edge."
+    },
+    {
+      "file": "caravan-roads-04-road-along-river.png",
+      "title": "Road along a river",
+      "description": "A village-to-village road following the valley."
+    },
+    {
+      "file": "caravan-roads-05-road-to-village.png",
+      "title": "Road into a village",
+      "description": "The road arriving at a plains village; every village becomes a graph node."
+    },
+    {
+      "file": "caravan-roads-06-graph-export.png",
+      "title": "Exported road graph",
+      "description": "/countryroads graph export rendered with tools/render_graph.py: 53 villages and 50 roads around spawn on a fresh world."
+    }
+  ],
+  "export": {
+    "exclude": [
+      "libs/**",
+      "docs/TODO.md",
+      "publish/RELEASE.md"
+    ],
+    "jar_exclude": []
+  }
+}

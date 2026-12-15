@@ -1,0 +1,261 @@
+package dev.connerward.caravanroads;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import net.neoforged.fml.loading.FMLPaths;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Runtime (NOT worldgen-frozen) config for the Caravan Fork graph layer. Changeable live; defaults
+ * make the fork behave exactly as stock Country Roads for painting while recording the graph.
+ */
+public final class CaravanConfig {
+
+    private static final Logger LOG = LoggerFactory.getLogger("countryroads/caravan");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    public boolean captureGraph = true;      // graph.capture — record nodes/edges as CR plans them
+    // graph.exportJson — write world/data/countryroads/graph.json. OFF by default: nothing reads it
+    // (debug/tooling only). When on, the write is async + throttled (see GraphJsonExport).
+    public boolean exportJson = false;
+    public boolean backfill = true;          // graph.backfill — capture-only re-plan for RoadColumns-without-graph
+    public int injectionReach = 2000;        // graph.injectionReach — auto-connect spur reach
+    public int waterAnchorScan = 48;         // bounded scan for a PORT node's adjacent water body
+
+    // FEATURE FLAG — physical spur painting for endpoint injection. OFF in the add-on (v1).
+    // Routing an injected endpoint into the graph (demandSpur -> a PLANNED EdgeRecord) works in
+    // the add-on via the planWithRetries @Invoker. PHYSICAL painting of the spur reuses Country
+    // Roads' own Surveyor's Stake state machine (HousePaths.injectSpur / surveyNow / advanceInjection),
+    // which is a ~100-line flow woven into HousePaths.tick() and its private PathData state — the
+    // fork added it as new methods on HousePaths, which the add-on cannot do without reproducing
+    // that whole machine via fragile invoker mixins. Left for a future release. When false, injected
+    // endpoints still route + persist as PLANNED edges; they just aren't laid as blocks in the world.
+    public boolean spurPainting = false;
+
+    // Extra structures Country Roads should route + paint roads TOWARD, as structure ids
+    // (e.g. "minecraft:pillager_outpost", "mymod:trading_post"). Country Roads already routes to
+    // anything in the #minecraft:village structure tag plus a built-in modded-village list; these
+    // ids are ADDED to that set without touching #minecraft:village (so villager spawns / raids /
+    // other village-tag behaviour are unaffected). The structure must use RandomSpreadStructurePlacement
+    // (villages, outposts, most scattered structures do) to be locatable by Country Roads' oracle.
+    // Takes effect on world (re)load — Country Roads builds its road network once per level.
+    public List<String> roadDestinations = new ArrayList<>();
+
+    // --- TIERED PRIORITY (network size control) ---------------------------------------------------
+    // Country Roads has no native priority: it connects every village (and every destination you add)
+    // by proximity, which can make a dense network. These knobs THIN the built network by rolling a
+    // deterministic per-edge dice (seeded off the edge, so the same roads persist across reloads) and
+    // dropping edges that don't pass. An edge's keep-chance = the MINIMUM of its two endpoints'
+    // chances, so a village↔ruin road is as rare as ruins. Dropped edges simply aren't routed/painted
+    // (Country Roads treats it as "no route"); nothing else changes.
+    //
+    // villageConnectChance: keep-chance for villages and anything NOT listed in roadTiers below.
+    //   1.0 = stock (every village connected); lower = "not every village" (e.g. 0.6 keeps ~60%).
+    // roadTiers: structure id -> keep-chance, 0.0..1.0. These ids are ALSO added as road destinations
+    //   (you don't need to repeat them in roadDestinations). Lower chance = rarer roads to that tier.
+    //   Example tiering (villages > lived-in > ruins > dungeons, + Abridged bridges as waypoints):
+    //     "villageConnectChance": 0.65,
+    //     "roadTiers": {
+    //       "abridged:bridge": 0.90,              // route toward bridges so roads tend to cross there
+    //       "somemod:hamlet": 0.50,               // lived-in, with villagers
+    //       "minecraft:ruined_portal": 0.25,      // ruins
+    //       "minecraft:pillager_outpost": 0.12    // dungeon / hostile
+    //     }
+    // Default (empty tiers, villageConnectChance = 1.0) = EXACT stock behaviour.
+    // NOTE: thinning is independent per edge, so at low chances some villages can end up unconnected.
+    public double villageConnectChance = 1.0;
+    public Map<String, Double> roadTiers = new HashMap<>();
+
+    // Jigsaw pool-element ids (prefix match on the element's location, e.g. "mymod:village/street")
+    // that Country Roads should treat as STREET pieces of a destination. Country Roads only recognises
+    // elements under ".../streets/" or with a "*street*" processor list; a modded town with flat element
+    // names (modded: "village/street_long", "navy_outpost/fort_gate") otherwise falls back to
+    // the door-walk heuristic and its road can end at a wall corner. Listed pieces become the road's
+    // target band, so the road docks on a street or lane. An entry starting with "!" marks matching elements
+    // as NOT streets and wins over any match (e.g. "!mymod:navy_outpost/lane_end_" keeps the lane-end
+    // buildings out of "mymod:navy_outpost/lane"). List walkable floor pieces only: a building listed
+    // here is something the road may dock on and run across. Empty (default) = stock behaviour.
+    public List<String> streetElements = new ArrayList<>();
+
+    // SPAWN ROADS (graph/SpawnRoads): roads near spawn are built when the world is created. Country Roads plans the
+    // regions within this many blocks of world spawn, and every road with a point inside the radius has its chunks
+    // generated in the background through non-blocking chunk tickets (spawnRoadTickets at a time; a ticket is dropped
+    // after spawnRoadTimeoutTicks). Done once per world. 0 (default) = off, stock behaviour.
+    public int spawnRoadRadius = 0;
+    public int spawnRoadTickets = 6;
+    public int spawnRoadTimeoutTicks = 1200;
+    // FEATURE FLAG (default OFF; MM-223). Near spawn, chunk generation does not wait for Country Roads to compute road plans:
+    // Country Roads' plansReady, called on chunk workers for chunks within spawnGateRadius blocks of spawn, answers "not
+    // ready" until the same call has finished once in the background, and its camp/road gates there do at once what its 2 s
+    // wait cap does (roads painted in by its retrofit; a wayside camp there may be skipped). Planning is unchanged.
+    // Fresh a fresh world: the server thread otherwise waits ~1,000 s at boot (docs/experiments/2026-12-14-mm133-worldgen-profile.md).
+    // Live: /countryroads spawngate <true|false>, /countryroads spawngate radius <blocks>. crsupport/SpawnGate.
+    public boolean spawnGateNoWait = false;
+    public int spawnGateRadius = 256;
+    // FEATURE FLAG (default OFF; DECISIONS 2026-12-05 19:05, "Collingwood road: R1"). roadDestinations are lifted out of
+    // Country Roads' obstacle oracle (a destination is the goal, not an obstacle), so the coarse route ignores the
+    // destination's own buildings; at modded-town Fort Collingwood it ran through five of them. When true, the coarse route also
+    // avoids the BUILDING pieces of the edge's two ends (every non-street, non-terminator piece; streets, squares and
+    // streetElements such as the fort gate stay passable; the dock exit cells are never avoided). Off until a fresh-world
+    // test sets the default; see docs/experiments/2026-12-05-modded-coast-and-entries.md. Takes effect on world (re)load.
+    public boolean destinationBuildingsAreObstacles = false;
+    // FEATURE FLAG (default ON, but it only acts on roadDestinations/roadTiers, so the default config stays stock).
+    // Country Roads paints a road after a chunk's structures are placed and takes the highest solid block as ground, so a
+    // connector over a destination's own pieces piled dirt path / packed mud on them (modded-town fort gates: 35 columns at 3
+    // outposts, docs/experiments/2026-12-05-road-fill-on-structures.md). When true, no road, verge, bank or fill is painted
+    // on a configured destination's BUILDING pieces, and inside its STREET pieces only within 1 block
+    // of the street band, so the road joins the street or lane it docks on without crossing kerbs and props
+    // (docs/experiments/2026-12-05-road-joins-lanes.md). Routing is unchanged. Takes effect for chunks generated after a restart.
+    public boolean spareDestinationPieces = true;
+    // Port keep-out (Conner, 2026-12-05: "make sure roads don't generate in a reasonable radius of ports and modded-town
+    // docks/pier"). No road column is painted within this many blocks (horizontal, Chebyshev) of a waterside piece's
+    // box: any pool element matching portKeepOutElements (same matching as streetElements, "!" excludes) in ANY village
+    // Country Roads plans around, plus every box another mod registers through api.KeepOutApi (ports-mod: planned and
+    // placed ports). A road to such a town docks on a street band column outside the keep-out; if every band column is
+    // inside, the road stops at the keep-out edge. 0 = off. docs/experiments/2026-12-05-port-keepout.md.
+    // Takes effect for chunks generated after a restart.
+    // OFF (Conner, 2026-12-06: "the whole 16 blocks away thing is worse. remove that"). Kept gated, not deleted.
+    // FEATURE FLAG — drawbridge operator (bridges.Drawbridges): opens the Create drawbridges listed in
+    // <world>/data/caravanroads_drawbridges.json for boats and Small Ships, closes them after, works the road gates.
+    // ON (Conner, 2026-12-09, Q73 A: "On, plus Atmospherics ships"): also opens for Sable sub-level ships (Create Atmospherics).
+    public boolean drawbridgeController = true;
+
+    // MM-D511 Q207 (default ON). Country Roads predicts villages with VillageOracle.tryGenerate, which never runs
+    // Structure.generate, so canal-towns' structure-start veto (keep-area buffer, major-structure spacing, ocean-adjacent
+    // rule, noFloatOnWater) did not apply and roads ended at village spots that were then cancelled. ON: the oracle asks
+    // canal-towns' public StartVeto.check and treats a vetoed start as no village there. Razed villages are NOT vetoed (a
+    // razed ruin still counts as a village for roads). No effect without canal-towns. Takes effect for villages scanned after a restart.
+    public boolean oracleHonorsStartVeto = true;
+
+    // FEATURE FLAG — planner skip for Sable's sub-level storage (DECISIONS 2026-12-08 14:10 E). Sable keeps every physics
+    // body (ships, ragdolls) as blocks in a "plot" grid far out in the overworld (origin ~20,480,000 / 20,480,000). A
+    // ragdoll can seat a player there; Country Roads' scan (and the modded town sites it evaluates) then plans
+    // roads and towns around that position nonstop, ~20 million blocks out (the 2026-12-07 playtest freeze). ON: players
+    // inside Sable's plot grid (Sable's own SubLevelContainer.inBounds, else |x| or |z| >= farPlayerLimit) are left out of
+    // Country Roads' per-tick player list, and a 512-block region centred in the plot gets no road edges (chunk generation
+    // there passes the road gate without planning). OFF: stock behaviour. docs/experiments/2026-12-08-a fresh world-launch.md.
+    public boolean sablePlotSkip = true;
+    public int farPlayerLimit = 20_000_000;   // fallback bound when Sable is absent or its API changed
+
+    // FEATURE FLAG (default OFF until verified in a world; Conner 2026-12-09). canal-towns places its walls as custom pieces, so
+    // Country Roads docks a road on a house door or wall corner. When true, a town with wall gates is docked only at a gate:
+    // the road starts on the gate's wall cell and runs outward, and the gate passage is painted at street level.
+    // Needs canal-towns 0.2.26+ (io.github.connerkward.canaltowns.TownRoads). Takes effect for villages scanned after a restart.
+    public boolean roadsEndAtGates = false;
+    // FEATURE FLAG (default OFF until verified). canal-towns streets, market, canal bridges and bank paths become Country Roads'
+    // street band of the town: a road docks on a street and follows it instead of painting a parallel path beside it
+    // (Country Roads never paints road on a band column). Same canal-towns requirement and restart rule.
+    public boolean villageStreetsAreRoad = false;
+
+    // FEATURE FLAG (default ON, no-op without Lost Cities). No road column is painted in a chunk Lost Cities generates as a
+    // city chunk (ruined or intact): the road ends at the city edge. Soft dependency through Lost Cities' public API.
+    public boolean lostCitiesKeepOut = true;
+    // FEATURE FLAG (default ON). Ordinary road columns planned more than roadHeightGuardAbove blocks above, or
+    // roadHeightGuardBelow blocks below, the chunk's real surface at paint time, in a connected patch of at least
+    // roadHeightGuardMinRun columns, are not painted (planner height came from a
+    // noise estimate that differs from the final terrain; otherwise Country Roads builds a pier column up to the road).
+    // Planned bridges (kind 2), walkways, tunnels and village door connectors are never touched.
+    public boolean roadHeightGuard = true;
+    public int roadHeightGuardAbove = 16;
+    public int roadHeightGuardBelow = 16;
+    public int roadHeightGuardMinRun = 24;   // smallest connected patch (columns, per chunk) that is dropped; shorter ones are gaps the road bridges
+
+    // MM-D507: chunks converted from the older world ("kept") are judged by the real ground in <world>/data/keepmask_ground.bin.
+    public boolean keepGroundSampling = true;      // planner reads height/water from the table inside kept chunks
+    public double keepWaterRefusePercent = 25.0;   // refuse a planned road when more than this % of its points in kept chunks are water (100 = off)
+    public boolean keepNoPaintOnWater = true;      // retrofit painter skips water columns in kept chunks unless the piece is a real bridge
+    // MM-D511 Q211 SEA RULE (default ON, one rule for kept and new chunks; crsupport/SeaRule). A road over water is a bridge
+    // along its whole length (no fill/causeway/boardwalk in water). A crossing longer than seaMaxBridgeSpan blocks (dry gaps
+    // up to seaJoinGap blocks count as water) is open sea: the road is refused. Water whose narrowest chord is wider than
+    // seaOpenWidth blocks is open sea for the router (kept chunks), so roads route round the shore. 0 turns a limit off.
+    public boolean seaRules = true;
+    public int seaMaxBridgeSpan = 64;
+    public int seaJoinGap = 12;
+    public int seaOpenWidth = 48;
+
+    // FARMSTEADS (MM-D507 Q193; farmstead/Farmstead). Every lone wheat field Country Roads plans (outside any village's piece
+    // boxes) gets one small farmhouse from the CLOSEST village's own building set beside the field next to its road, and one
+    // farmer villager bound to a composter in or beside it. Once per field, deterministic. Site rules as civ-layer growth
+    // (MM-D508): no water within 2 blocks, ground range at most farmsteadMaxRange, sloped fill/cut round the pad.
+    public boolean farmsteads = true;
+    public boolean farmsteadLoneOnly = true;     // false = also fields inside a village's piece boxes
+    public int farmsteadVillageSearch = 64;      // chunks searched for the closest village (style source)
+    public int farmsteadMaxRange = 3;            // largest ground height spread over the footprint
+
+    public int portKeepOutRadius = 0;
+    public List<String> portKeepOutElements = new ArrayList<>();   // pool-element id prefixes of waterside pieces; empty by default (portKeepOutRadius is 0 anyway)
+
+    // WAYSIDE STRUCTURES (mixin/CampsWaysideMixin). Country Roads' wayside-camp hook (plan/Camps) puts one structure
+    // about 20 blocks beside a planned road (edges of 500+ blocks, about one per 1,250 blocks of road), during
+    // structure_starts, from the road plan, so it is the only placement that knows where roads will be. It is active when
+    // some structure set's path starts with "abandoned_camp" (Vanilla Backport's minecraft:abandoned_camp) and picks the
+    // first camp variant whose biomes() contains the spot's biome. Structure ids listed here are tried FIRST, by the same
+    // rule: if the spot's biome is in the listed structure's own biome tag, that structure is placed instead of a camp.
+    // The structure's own placement is untouched, so remove it from its structure set (datapack) if it should appear
+    // only by roads. Empty (default) = stock behaviour. Takes effect on world (re)load.
+    public List<String> waysideStructures = new ArrayList<>();
+
+    // NOTE: gate/stable PLACEMENT is not owned by Caravan Roads. The road graph exposes each
+    // settlement's entrance via GraphNode.gate()/gateFacing() (see the API); a content mod such as
+    // hoofwear's inns-&-stables consumes that to place its own buildings at the gate. Caravan Roads
+    // is a roads/graph mod — it publishes where the gate is, it doesn't build there.
+
+    /** Every extra structure id to register as a destination = legacy roadDestinations + roadTiers keys. */
+    public java.util.Set<String> allDestinationIds() {
+        java.util.Set<String> ids = new java.util.HashSet<>(roadDestinations);
+        if (roadTiers != null) ids.addAll(roadTiers.keySet());
+        return ids;
+    }
+
+    /** Keep-chance for a destination by its structure id: an explicit roadTiers entry, else the
+     *  village/default chance. Clamped to [0,1]. */
+    public double keepChance(String structureId) {
+        Double c = roadTiers == null ? null : roadTiers.get(structureId);
+        double v = c != null ? c : villageConnectChance;
+        return v < 0 ? 0 : (v > 1 ? 1 : v);
+    }
+
+    private static CaravanConfig INSTANCE;
+
+    public static CaravanConfig get() {
+        if (INSTANCE == null) INSTANCE = load();
+        return INSTANCE;
+    }
+
+    private static Path file() {
+        return FMLPaths.CONFIGDIR.get().resolve("countryroads-caravan.json");
+    }
+
+    private static CaravanConfig load() {
+        try {
+            Path f = file();
+            if (Files.exists(f)) {
+                CaravanConfig c = GSON.fromJson(Files.readString(f), CaravanConfig.class);
+                if (c != null) return c;
+            }
+        } catch (Exception e) {
+            LOG.warn("caravan config read failed ({}); using defaults", e.toString());
+        }
+        CaravanConfig c = new CaravanConfig();
+        c.save();
+        return c;
+    }
+
+    public void save() {
+        try {
+            Path f = file();
+            Files.createDirectories(f.getParent());
+            Files.writeString(f, GSON.toJson(this));
+        } catch (Exception e) {
+            LOG.warn("caravan config write failed: {}", e.toString());
+        }
+    }
+}

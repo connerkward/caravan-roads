@@ -1,0 +1,49 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/connerkward/caravan-roads/issues"
+
+[[mods]]
+modId = "tradewind_caravan_roads"
+version = "${version}"
+displayName = "Caravan Roads"
+authors = "connerkward"
+credits = "Built on Country Roads by Profet."
+displayURL = "https://modrinth.com/mod/caravan-roads"
+logoFile = "tradewind_caravan_roads.png"
+description = '''
+Caravan Roads is a server-side add-on for Country Roads. It records the village road network Country Roads
+generates as a persisted, queryable graph, with a public add-on API for other mods.
+
+It observes Country Roads plan and paint its roads and saves every village (node) and road (edge, with its
+terrain-following centreline, length and sign distance) in world save data. With the default config it does not
+change how Country Roads lays out roads. Optional config adds road destinations, thinning tiers and more.
+Install it next to Country Roads on the server; clients do not need it.
+
+Commands: /countryroads graph status | export
+'''
+
+[[mixins]]
+config = "caravanroads.mixins.json"
+
+# Country Roads is REQUIRED: this add-on does nothing without it and its mixins target its classes.
+[[dependencies.caravanroads]]
+modId = "countryroads"
+type = "required"
+versionRange = "[1.0.0-beta.10,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.caravanroads]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.0,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.caravanroads]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1,1.22)"
+ordering = "NONE"
+side = "BOTH"

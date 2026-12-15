@@ -1,0 +1,51 @@
+// caravan-roads — Caravan Roads, a server-side ADD-ON for Country Roads (NeoForge 1.21.1).
+//
+// Ships only its own dev.connerward.caravanroads.* code and DEPENDS on the real, unmodified Country
+// Roads jar (official countryroads-1.0.0-beta.10-1.21.1-neoforge.jar, All Rights Reserved: not
+// redistributed; drop it into libs/). NeoForge 1.21.1 runs on Mojang names, so the mixins need no
+// refmap and the jar from `./gw build` is the production jar.
+
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+version = mod_version
+group = 'dev.connerward.caravanroads'
+base { archivesName = 'caravanroads-neoforge-1.21.1' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = project.neo_version
+    mods { caravanroads { sourceSet(sourceSets.main) } }
+}
+
+dependencies {
+    // Country Roads is not on a Maven repo. Compile-only: the server installs the same jar.
+    compileOnly files('libs/countryroads-1.0.0-beta.10-1.21.1-neoforge.jar')
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+tasks.named('test', Test) { useJUnitPlatform() }
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
+}
+
+// API-only jar for compileOnly/test consumers (civ-layer, ports-mod, harbour-bridge add-on, caravan-encounters).
+// Contains just dev.connerward.caravanroads.api.* (not api.impl, no mixins, no neoforge.mods.toml);
+// the mod provides the runtime classes. Stable filename build/libs/caravanroads-api.jar (no version), so
+// dependents never go stale when caravan-roads bumps mod_version.
+tasks.register('apiJar', Jar) {
+    archiveBaseName = 'caravanroads-api'
+    archiveVersion = ''
+    from sourceSets.main.output
+    include 'dev/connerward/caravanroads/api/**'
+    exclude 'dev/connerward/caravanroads/api/impl/**'
+    includeEmptyDirs = false
+}
+build.dependsOn apiJar
