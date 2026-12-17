@@ -52,7 +52,8 @@ public abstract class DockingKeepOutMixin {
     private static List<int[]> caravanroads$dockable(StreetBands bands) {
         List<int[]> cols = bands.columns();
         CaravanConfig cfg = CaravanConfig.get();
-        TownRoads.Town town = cfg.roadsEndAtGates ? TownRoads.of(CARAVANROADS$F.get()) : null;
+        TownRoads.Town town = TownRoads.of(CARAVANROADS$F.get());
+        if (!TownRoads.gatesOn(town, cfg)) town = null;
         if (town != null && !town.gates().isEmpty()) return TownRoadsRule.docks(town.gates());   // roadsEndAtGates: dock at a gate
         int r = cfg.portKeepOutRadius;
         VillageOracle.Footprint f = CARAVANROADS$F.get();
@@ -72,9 +73,9 @@ public abstract class DockingKeepOutMixin {
     @Redirect(method = "connect", at = @At(value = "INVOKE",
             target = "Lio/github/profetgit/countryroads/world/StreetBands;isEmpty()Z"))
     private static boolean caravanroads$bandsEmpty(StreetBands bands) {
-        if (bands.isEmpty() && CaravanConfig.get().roadsEndAtGates) {
+        if (bands.isEmpty()) {
             TownRoads.Town t = TownRoads.of(CARAVANROADS$F.get());
-            if (t != null && !t.gates().isEmpty()) return false;
+            if (TownRoads.gatesOn(t, CaravanConfig.get()) && !t.gates().isEmpty()) return false;
         }
         return bands.isEmpty();
     }
@@ -101,8 +102,8 @@ public abstract class DockingKeepOutMixin {
      */
     @Inject(method = "lambda$connect$0", at = @At("HEAD"), cancellable = true)
     private static void caravanroads$gateKey(int px, int pz, int[] c, CallbackInfoReturnable<Double> cir) {
-        if (!CaravanConfig.get().roadsEndAtGates) return;
         TownRoads.Town t = TownRoads.of(CARAVANROADS$F.get());
+        if (!TownRoads.gatesOn(t, CaravanConfig.get())) return;
         int[] g = t == null ? null : t.gateAt(c[0], c[1]);
         if (g == null) return;
         double d = Math.hypot(c[0] - px, c[1] - pz);

@@ -3,6 +3,7 @@ package dev.connerward.caravanroads.mixin;
 import dev.connerward.caravanroads.CaravanConfig;
 import dev.connerward.caravanroads.CaravanRoads;
 import dev.connerward.caravanroads.crsupport.CityGuard;
+import dev.connerward.caravanroads.crsupport.CityRoute;
 import dev.connerward.caravanroads.crsupport.LostCitiesBridge;
 import io.github.profetgit.countryroads.plan.ChunkMask;
 import io.github.profetgit.countryroads.plan.RoadNetwork;
@@ -39,7 +40,13 @@ public abstract class RoadNetworkLostCitiesMixin {
         if (!CaravanConfig.get().lostCitiesKeepOut || !LostCitiesBridge.present()) return;
         synchronized (m) {
             if (CARAVANROADS$DONE.contains(m)) return;
-            int n = CityGuard.clear(cx, cz, m.in, (x, z) -> LostCitiesBridge.isCity(this.level, x, z));
+            CityGuard.Cities cities = (x, z) -> LostCitiesBridge.isCity(this.level, x, z);
+            int n = CityGuard.clear(cx, cz, m.in, cities);
+            // lostCitiesRouteAround: a run left touching the city's side is a stub; clear it rather than leave a dead end
+            int stub = CaravanConfig.get().lostCitiesRouteAround ? CityRoute.trimStubs(cx, cz, m.in, cities) : 0;
+            if (stub > 0) {
+                CaravanRoads.LOG.info("CR-LOSTCITY stub chunk {},{}: {} road columns of a run ending at a city cleared", cx, cz, stub);
+            }
             if (n > 0) {
                 long c = CARAVANROADS$CHUNKS.incrementAndGet();
                 if (c <= 40 || c % 100 == 0) {

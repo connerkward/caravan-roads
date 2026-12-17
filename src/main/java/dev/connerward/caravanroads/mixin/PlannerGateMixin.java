@@ -26,7 +26,8 @@ public abstract class PlannerGateMixin {
 
     @Inject(method = "sameWay", at = @At("HEAD"), cancellable = true)
     private static void caravanroads$freeGate(@Coerce Object trunk, VillageOracle.Village a, VillageOracle.Village b, CallbackInfoReturnable<Boolean> cir) {
-        if (!CaravanConfig.get().roadsEndAtGates) return;
+        CaravanConfig cfg = CaravanConfig.get();
+        if (!cfg.roadsEndAtGates && !cfg.portTownGates) return;
         try {
             Field f = caravanroads$trunkPlan;
             if (f == null) { f = trunk.getClass().getDeclaredField("p"); f.setAccessible(true); caravanroads$trunkPlan = f; }
@@ -34,7 +35,7 @@ public abstract class PlannerGateMixin {
             for (VillageOracle.Village v : new VillageOracle.Village[]{a, b}) {
                 if (!(v.equals(e.a()) || v.equals(e.b()))) continue;
                 TownRoads.Town t = TownRoads.ofVillage(v.key());
-                if (t != null && !t.gates().isEmpty() && t.hasFreeGate()) { cir.setReturnValue(false); return; }
+                if (TownRoads.gatesOn(t, cfg) && !t.gates().isEmpty() && t.hasFreeGate()) { cir.setReturnValue(false); return; }
             }
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             // leave Country Roads' answer

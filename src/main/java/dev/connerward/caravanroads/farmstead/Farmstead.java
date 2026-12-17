@@ -63,7 +63,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * and one farmer villager is bound to a composter in or beside it. Once per field ({@link FarmsteadData}), deterministic.
  */
 public final class Farmstead {
-    private static final Logger LOG = LoggerFactory.getLogger("caravanroads/farmstead");
+    static final Logger LOG = LoggerFactory.getLogger("caravanroads/farmstead");
     private static final int SWEEP_TICKS = 40, MAX_QUEUE = 4096, MAX_TRIES = 120;
     private static final String[] SKIP = {"street", "road", "terminator", "deco", "tree", "villager", "zombie", "animal", "center", "centre", "path", "bridge", "plate"};
 
@@ -84,7 +84,9 @@ public final class Farmstead {
     /** Planner threads: queue the fields of a planned edge (once per field per session). */
     public static void offer(EdgePlan ep) {
         if (!CaravanConfig.get().farmsteads || ep.fields == null) return;
+        dev.connerward.caravanroads.crsupport.KeepEdge ke = dev.connerward.caravanroads.crsupport.KeepEdge.current();
         for (Field f : new ArrayList<>(ep.fields)) {
+            if (ke != null && ke.inBandBlock((int) f.fx, (int) f.fz)) continue;
             if (QUEUE.size() >= MAX_QUEUE) return;
             if (SEEN.add(FarmsteadRules.fieldKey(f.cx(), f.cz()))) QUEUE.add(new Entry(ep, f, new AtomicInteger()));
         }
@@ -159,6 +161,8 @@ public final class Farmstead {
             if (ground == null || !FarmsteadRules.siteOk(ground[2] != 0, ground[0], ground[1], cfg.farmsteadMaxRange)) continue;
             if (!naturalAround(level, box) || level.structureManager().hasAnyStructureAt(new BlockPos(lot.x(), ground[0], lot.z()))) continue;
             if (cfg.farmsteadLoneOnly && inVillageAt(level, lot.x(), lot.z())) continue;
+            dev.connerward.caravanroads.crsupport.KeepEdge ke = dev.connerward.caravanroads.crsupport.KeepEdge.current();
+            if (ke != null && (ke.inBandBlock(box[0], box[1]) || ke.inBandBlock(box[2], box[3]) || ke.inBandBlock(lot.x(), lot.z()))) continue;
             place(level, style, tpl, lot, box, rot, FarmsteadRules.padTop(ground[0], ground[1]), toward, f);
             LOG.info("[caravan] farmstead {} at {} {} for the field at {} {} (set {})", tpl.id(), box[0], box[1], f.cx(), f.cz(), style.prefix);
             return Result.DONE;
@@ -204,14 +208,14 @@ public final class Farmstead {
 
     private static boolean loaded(ServerLevel level, int x, int z) { return level.getChunkSource().getChunkNow(x >> 4, z >> 4) != null; }
 
-    private static boolean allLoaded(ServerLevel level, int x0, int z0, int x1, int z1) {
+    static boolean allLoaded(ServerLevel level, int x0, int z0, int x1, int z1) {
         for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) for (int cz = z0 >> 4; cz <= z1 >> 4; cz++)
             if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
         return true;
     }
 
     /** {lo, hi, water} of the footprint's ground top block y, water = 1 when a water column lies in the box + 2 margin. */
-    private static int[] siteGround(ServerLevel level, int[] box) {
+    static int[] siteGround(ServerLevel level, int[] box) {
         int[] wb = FarmsteadRules.waterBox(box);
         int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE, water = 0;
         for (int x = wb[0]; x <= wb[2]; x++) for (int z = wb[1]; z <= wb[3]; z++) {
@@ -236,7 +240,7 @@ public final class Farmstead {
     }
 
     /** No built block (fence, wall, planks ...) in the footprint + 1 ring: only natural ground, plants, wheat fields. */
-    private static boolean naturalAround(ServerLevel level, int[] box) {
+    static boolean naturalAround(ServerLevel level, int[] box) {
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
         for (int x = box[0] - 1; x <= box[2] + 1; x++) for (int z = box[1] - 1; z <= box[3] + 1; z++) {
             int g = groundTop(level, x, z);
@@ -285,7 +289,7 @@ public final class Farmstead {
         return v;
     }
 
-    private static boolean inVillageAt(ServerLevel level, int x, int z) {
+    static boolean inVillageAt(ServerLevel level, int x, int z) {
         BlockPos at = new BlockPos(x, 64, z);
         Set<Structure> vs = villageSet(level);
         // structures that reference this chunk (cheap), then the exact piece test only for village ones
@@ -305,7 +309,7 @@ public final class Farmstead {
         return false;
     }
 
-    private static String startPool(ServerLevel level, Structure s) {
+    static String startPool(ServerLevel level, Structure s) {
         try {
             RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
             JsonElement j = Structure.DIRECT_CODEC.encodeStart(ops, s).result().orElse(null);
@@ -396,9 +400,15 @@ public final class Farmstead {
     // ---- placing ----
 
     private static void place(ServerLevel level, Style style, Tpl tpl, Lot lot, int[] box, int rot, int padTop, int toward, Field f) {
-        StructurePoolElement el = style.elements.get(tpl.id());
+        BoundingBox bb = placeElement(level, style.elements.get(tpl.id()), box, Rotation.values()[Math.floorMod(rot, 4)], padTop);
+        connectPath(level, bb, lot);
+        BlockPos job = composter(level, bb, toward, bb.minY());
+        farmer(level, job, bb.minY());
+    }
+
+    /** Pad (cleared above, dirt below), taper round it, then the element with its own processors; box {minX, minZ, ...} at the pad top. */
+    static BoundingBox placeElement(ServerLevel level, StructurePoolElement el, int[] box, Rotation rotation, int padTop) {
         var manager = level.getServer().getStructureManager();
-        Rotation rotation = Rotation.values()[Math.floorMod(rot, 4)];
         BlockState top = Blocks.GRASS_BLOCK.defaultBlockState();
         BlockPos origin0 = new BlockPos(box[0], padTop, box[1]);
         BoundingBox bb0 = el.getBoundingBox(manager, origin0, rotation);
@@ -419,9 +429,7 @@ public final class Farmstead {
         taper(level, bb, pos.getY(), top);
         el.place(manager, level, level.structureManager(), level.getChunkSource().getGenerator(), pos, pos, rotation, bb,
                 RandomSource.create(pos.asLong()), LiquidSettings.IGNORE_WATERLOGGING, false);
-        connectPath(level, bb, lot);
-        BlockPos job = composter(level, bb, toward, pos.getY());
-        farmer(level, job, pos.getY());
+        return bb;
     }
 
     private static void taper(ServerLevel level, BoundingBox bb, int padTop, BlockState top) {
@@ -452,7 +460,7 @@ public final class Farmstead {
     }
 
     /** Short dirt path (L-shaped, natural grass/dirt only) from the footprint edge to the road point. */
-    private static void connectPath(ServerLevel level, BoundingBox bb, Lot lot) {
+    static void connectPath(ServerLevel level, BoundingBox bb, Lot lot) {
         int x = Math.max(bb.minX() - 1, Math.min(lot.roadX(), bb.maxX() + 1)), z = Math.max(bb.minZ() - 1, Math.min(lot.roadZ(), bb.maxZ() + 1));
         int guard = 40;
         while ((x != lot.roadX() || z != lot.roadZ()) && guard-- > 0) {

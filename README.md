@@ -104,9 +104,11 @@ around it (up to 8 times) or dropped. On the fullstack-preview window it drops 6
 | `drawbridgeController` | `true` | operates Create drawbridges listed in `<world>/data/caravanroads_drawbridges.json`; does nothing without that file |
 | `sablePlotSkip` | `true` | ignore Sable's far-out physics plot grid when Country Roads plans; no-op without Sable |
 | `lostCitiesKeepOut` | `true` | no road in a Lost Cities city chunk; no-op without Lost Cities |
+| `lostCitiesRouteAround` | `true` | roads are planned round city chunks (1-chunk margin) instead of through them; a plan that cannot get round (still inside, or detour over 2x) is dropped and logged; a run left touching a city side is cleared at paint time; no-op without Lost Cities |
 | `roadHeightGuard` (+ `Above`, `Below`, `MinRun`) | `true` (16, 16, 24) | skip road columns planned far above or below the real surface (viaduct guard) |
 | `roadsEndAtGates`, `villageStreetsAreRoad` | `false` | needs the canal-towns mod; roads end at its town gates / follow its streets |
 | `keepGroundSampling`, `keepWaterRefusePercent`, `keepNoPaintOnWater` | `true`, `25.0`, `true` | only act when `<world>/data/keepmask_ground.bin` exists (converted worlds); otherwise no-ops |
+| `keepEdgeBufferChunks` | `8` | nothing placed within this many chunks (either side) of the kept/new chunk boundary; 0 = off; needs `keepmask_ground.bin`; a road reaching the band is cut there (clean end outside it), not dropped |
 | `farmsteads` | `true` | **adds content**: a small farmhouse (built from the nearest village's own templates) and one farmer villager beside each lone wheat field Country Roads plans. Set `false` for an observer-only install |
 | `farmsteadLoneOnly`, `farmsteadVillageSearch`, `farmsteadMaxRange` | `true`, `64`, `3` | farmstead tuning: only fields outside villages, chunks searched for the style village, largest ground height spread |
 | `spawnRoadRadius` | `0` | build the roads within this many blocks of spawn at world creation, in the background (0 = off) |

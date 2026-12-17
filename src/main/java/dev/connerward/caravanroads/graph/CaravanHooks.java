@@ -84,8 +84,8 @@ public final class CaravanHooks {
     private static void setGate(NodeRecord node, VillageOracle.Village v, EdgePlan plan, int n) {
         if (node.gate != null || n < 2) return;
         BlockPos vp = v.pos();
-        dev.connerward.caravanroads.crsupport.TownRoads.Town town = dev.connerward.caravanroads.CaravanConfig.get().roadsEndAtGates
-                ? dev.connerward.caravanroads.crsupport.TownRoads.ofVillage(v.key()) : null;
+        dev.connerward.caravanroads.crsupport.TownRoads.Town town = dev.connerward.caravanroads.crsupport.TownRoads.ofVillage(v.key());
+        if (!dev.connerward.caravanroads.crsupport.TownRoads.gatesOn(town, dev.connerward.caravanroads.CaravanConfig.get())) town = null;
         if (town != null && !town.gates().isEmpty()) {   // a walled canal town: the real gate this edge leaves by (its centreline starts on the gate column)
             boolean first = sq(plan.x[0] - vp.getX()) + sq(plan.z[0] - vp.getZ()) <= sq(plan.x[n - 1] - vp.getX()) + sq(plan.z[n - 1] - vp.getZ());
             double ex = first ? plan.x[0] : plan.x[n - 1], ez = first ? plan.z[0] : plan.z[n - 1];

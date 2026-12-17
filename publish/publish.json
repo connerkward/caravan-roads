@@ -2,7 +2,8 @@
   "mod_id": "tradewind_caravan_roads",
   "display_name": "Caravan Roads",
   "slug": "caravan-roads",
-  "summary": "A server-side add-on for Country Roads that records its village road network as a saved, queryable graph with an add-on API.",
+  "summary": "Keeps a map of the roads Country Roads lays between villages, so caravans, traders and other mods follow real routes. Adds farmsteads along the roads. Server-side add-on.",
+  "tagline": "Every village joined by road, and remembered",
   "license_id": "MIT",
   "version_from": "gradle.properties",
   "jar": "build/libs/caravanroads-neoforge-1.21.1-{version}.jar",
@@ -34,7 +35,8 @@
     "modrinth": "publish/MODRINTH.md",
     "curseforge": "publish/CURSEFORGE.md",
     "changelog": "publish/CHANGELOG.md",
-    "icon": "publish/icon-512.png"
+    "icon": "publish/icon.png",
+    "banner": "publish/banner.png"
   },
   "gallery": [
     {
@@ -75,5 +77,9 @@
       "publish/RELEASE.md"
     ],
     "jar_exclude": []
+  },
+  "curseforge": {
+    "project_id": 1878867,
+    "url": "https://www.curseforge.com/minecraft/mc-mods/caravan-roads"
   }
 }

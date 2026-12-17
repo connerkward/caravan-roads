@@ -91,6 +91,60 @@ public final class PieceGuard {
         return cleared;
     }
 
+    /** Keep-off margin of {@code spareAllStructures}: one block around every non-street piece box, at every height. */
+    public static final int ALL_MARGIN = 1;
+
+    /** Is column (x, z) inside any box (+ margin), at any height, and not one of the exempt (door / gate) columns? */
+    public static boolean inAny(List<int[]> boxes, java.util.function.LongPredicate exempt, int x, int z, int margin) {
+        for (int[] b : boxes) {
+            if (x < b[0] - margin || x > b[3] + margin || z < b[2] - margin || z > b[5] + margin) continue;
+            return exempt == null || !exempt.test(((long) x << 32) | (z & 0xFFFFFFFFL));
+        }
+        return false;
+    }
+
+    /**
+     * {@code spareAllStructures}: clears ({@code in[i] = -inf}) every column of chunk (cx, cz) with road coverage that lies within
+     * {@link #ALL_MARGIN} of a non-street piece box, at any height (the destination rule above only looks at boxes whose height window
+     * holds the road). Exempt columns (a town's door and gate passages) stay. Returns how many covered columns were cleared.
+     */
+    public static int spareAll(int cx, int cz, float[] in, List<int[]> boxes, java.util.function.LongPredicate exempt) {
+        int cleared = 0, bx = cx << 4, bz = cz << 4;
+        for (int i = 0; i < 256; i++) {
+            if (in[i] == Float.NEGATIVE_INFINITY) continue;
+            if (inAny(boxes, exempt, bx + (i & 15), bz + (i >> 4), ALL_MARGIN)) {
+                in[i] = Float.NEGATIVE_INFINITY;
+                cleared++;
+            }
+        }
+        return cleared;
+    }
+
+    /**
+     * Real structure starts at paint time ({@link RealStarts}): clears every covered column within {@link #ALL_MARGIN} of a non-street piece
+     * box whose road surface lies in the box's height window (minY - 4 .. maxY + 3, Country Roads' structure rule).
+     */
+    public static int spareReal(int cx, int cz, float[] in, double[] surface, List<int[]> boxes) {
+        int cleared = 0, bx = cx << 4, bz = cz << 4;
+        for (int i = 0; i < 256; i++) {
+            if (in[i] == Float.NEGATIVE_INFINITY) continue;
+            if (within(boxes, bx + (i & 15), bz + (i >> 4), surface[i], ALL_MARGIN)) {
+                in[i] = Float.NEGATIVE_INFINITY;
+                cleared++;
+            }
+        }
+        return cleared;
+    }
+
+    /** Is block (x, y, z) inside a box + {@link #ALL_MARGIN} horizontally, within minY - 4 .. maxY + 3? */
+    public static boolean inWindow(List<int[]> boxes, int x, int y, int z) {
+        for (int[] b : boxes) {
+            if (x < b[0] - ALL_MARGIN || x > b[3] + ALL_MARGIN || z < b[2] - ALL_MARGIN || z > b[5] + ALL_MARGIN) continue;
+            if (y >= b[1] - BELOW && y <= b[4] + ABOVE) return true;
+        }
+        return false;
+    }
+
     private static boolean within(List<int[]> boxes, int x, int z, double top, int margin) {
         for (int[] b : boxes) {
             if (x < b[0] - margin || x > b[3] + margin || z < b[2] - margin || z > b[5] + margin) continue;

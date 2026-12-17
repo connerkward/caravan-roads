@@ -41,15 +41,54 @@ public abstract class VillageOracleTownMixin {
         CARAVANROADS$PIECES.set(cir.getReturnValue());
     }
 
+    /**
+     * A port town (ports-mod): its street pieces leave the footprint's {@code others} (they are boxes round the street polyline, and a
+     * non-street box is blocked to the dock search and clears every road column inside it) and join {@code streets}; their columns and
+     * the gate's two rows become band columns / door columns, so a road docks at the gate (the inland end of the main street) and runs
+     * onto the street instead of crossing the waterfront row. Every building, the market square and the dock stay in {@code others}.
+     */
+    @Unique
+    private static VillageOracle.Footprint caravanroads$port(VillageOracle.Village v, VillageOracle.Footprint f, TownRoads.Town t) {
+        LongOpenHashSet cols = new LongOpenHashSet(((StreetBandsAccess) (Object) f.bands()).caravanroads$cols());
+        LongOpenHashSet paint = new LongOpenHashSet(((StreetBandsAccess) (Object) f.bands()).caravanroads$paint());
+        for (int i = 0; i + 1 < t.walk().length; i += 2) cols.add(StreetBands.pack(t.walk()[i], t.walk()[i + 1]));
+        Long2IntOpenHashMap doors = new Long2IntOpenHashMap(f.doorCols());
+        for (int[] g : t.gates()) {
+            for (int[] c : TownRoadsRule.gateCells(g)) {
+                long k = StreetBands.pack(c[0], c[1]);
+                cols.remove(k);
+                paint.remove(k);
+                doors.put(k, c[2]);
+            }
+        }
+        List<BoundingBox> others = new ArrayList<>(f.others());
+        List<BoundingBox> streets = new ArrayList<>(f.streets());
+        for (TownRoads.City c : t.cities()) {
+            if (others.remove(c.box())) streets.add(c.box());
+        }
+        VillageOracle.Footprint aug = new VillageOracle.Footprint(f.pieces(), streets, StreetBandsAccess.caravanroads$create(cols, paint), others, f.doorWalks(), doors);
+        t = t.withSolid(others);
+        CaravanRoads.LOG.info("CR-TOWN {} (port town): {} gate(s) {}, {} street piece(s), {} street columns, {} other boxes", v.pos().toShortString(),
+                t.gates().size(), t.gates().isEmpty() ? "" : java.util.Arrays.toString(t.gates().get(0)), t.cities().size(), t.walk().length / 2, others.size());
+        TownRoads.put(aug, t, v.key());
+        return aug;
+    }
+
     @Inject(method = "lambda$footprint$14", at = @At("RETURN"), cancellable = true)
     private void caravanroads$town(VillageOracle.Village v, Long key, CallbackInfoReturnable<VillageOracle.Footprint> cir) {
         List<?> pieces = CARAVANROADS$PIECES.get();
         CARAVANROADS$PIECES.remove();
         CaravanConfig cfg = CaravanConfig.get();
-        if (pieces == null || !(cfg.roadsEndAtGates || cfg.villageStreetsAreRoad)) return;
+        if (pieces == null || !(cfg.roadsEndAtGates || cfg.villageStreetsAreRoad || cfg.portTownGates || cfg.streetEndsDock)) return;
         VillageOracle.Footprint f = cir.getReturnValue();
-        TownRoads.Town t = TownRoads.read(pieces, cfg.roadsEndAtGates, cfg.villageStreetsAreRoad);
+        TownRoads.Town t = cfg.portTownGates ? TownRoads.readPort(pieces) : null;
+        if (t == null && (cfg.roadsEndAtGates || cfg.villageStreetsAreRoad)) t = TownRoads.read(pieces, cfg.roadsEndAtGates, cfg.villageStreetsAreRoad);
+        if (t == null && cfg.streetEndsDock) t = TownRoads.readStreetEnds(pieces);
         if (f == null || t == null) return;
+        if (t.portTown()) {
+            cir.setReturnValue(caravanroads$port(v, f, t));
+            return;
+        }
         StreetBands old = f.bands();
         LongOpenHashSet cols = new LongOpenHashSet(((StreetBandsAccess) (Object) old).caravanroads$cols());
         LongOpenHashSet paint = new LongOpenHashSet(((StreetBandsAccess) (Object) old).caravanroads$paint());

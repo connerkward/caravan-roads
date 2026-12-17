@@ -27,21 +27,21 @@ Commands: /countryroads graph status | export
 config = "caravanroads.mixins.json"
 
 # Country Roads is REQUIRED: this add-on does nothing without it and its mixins target its classes.
-[[dependencies.caravanroads]]
+[[dependencies.tradewind_caravan_roads]]
 modId = "countryroads"
 type = "required"
 versionRange = "[1.0.0-beta.10,)"
 ordering = "AFTER"
 side = "BOTH"
 
-[[dependencies.caravanroads]]
+[[dependencies.tradewind_caravan_roads]]
 modId = "neoforge"
 type = "required"
 versionRange = "[21.1.0,)"
 ordering = "NONE"
 side = "BOTH"
 
-[[dependencies.caravanroads]]
+[[dependencies.tradewind_caravan_roads]]
 modId = "minecraft"
 type = "required"
 versionRange = "[1.21.1,1.22)"

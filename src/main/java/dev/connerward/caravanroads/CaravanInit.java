@@ -35,6 +35,7 @@ public final class CaravanInit {
 
     public static void onServerStarting(MinecraftServer server) {
         CaravanConfig config = CaravanConfig.get();
+        dev.connerward.caravanroads.crsupport.DatapackShadow.check(server, LOG);
         InjectionBridgeImpl.install();
         CaravanCore.setProvider(new CaravanCoreProviderImpl());
 

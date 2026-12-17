@@ -83,6 +83,11 @@ final class GraphEdgeView implements GraphEdge {
     }
 
     @Override
+    public dev.connerward.caravanroads.api.Traversal traversal() {
+        return e.traversal();
+    }
+
+    @Override
     public boolean isSharedCorridor() {
         return e.sharedCorridor;
     }

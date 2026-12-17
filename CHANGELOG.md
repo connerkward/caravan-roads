@@ -1,5 +1,73 @@
 # Changelog
 
+## 3.7.2 - 2026-12-17 - road buildings (`roadAnchorStructures`): the barn only beside a road; shadowed-datapack warning (MM-D558)
+
+- **Road buildings.** A structure listed in `roadAnchorStructures` (the pack lists only `create_rustic_structures:rustic_barn`) never
+  generates on its own: its structure set stays empty (rustic-placement). Every planned road edge offers one spot per `roadAnchorEvery` (400)
+  blocks of road, not within 64 blocks of the villages at its ends. On the server thread, once the spot's chunks are loaded and the road
+  plans round it are complete, the first listed structure whose own biomes hold the spot (the barn: plains, sunflower plains, meadow) is
+  placed beside the road: long side along it, clear of every road edge near it by `roadAnchorGap` (3), within `roadAnchorReach` (24) of the
+  centre line, ground range at most `roadAnchorMaxSlope` (6), no water, wheat field, built block, structure or village under it; farmstead pad,
+  taper and a short path to the road. Once per spot (`caravanroads_farmsteads` saved data). Log lines `[caravan] road building`.
+  Geometry and spots: `RoadAnchor` (`RoadAnchorTest`).
+- Tried first and dropped: a veto on the set's own starts at STRUCTURE_STARTS. The road plan is not ready there in this pack
+  (`spawnGateNoWait` within 6000 blocks of spawn): a long-run test refused 14 of 14 barn starts after waiting 5 s each on the worldgen thread.
+  Hanging barns off lone-field farmsteads was tried too: one field in 1280 x 1280 blocks of the lean test world, and it had no lot.
+- **Shadowed world datapacks.** At server start every resource a world datapack (`file/...`) provides that a mod pack loaded later overrides is
+  logged as `WORLD DATAPACK SHADOWED` with the fix (move the pack after `mod_data` in level.dat); a clean world logs how many mod files world
+  packs override. Burn: spacing-ghosts-test loaded `mod_data` after `file/rustic-placement`, and the mod's barns came back. `DatapackShadowTest`.
+
+## 3.7.1 - 2026-12-16 - prototype: villages integrate the road (`villagesIntegrateRoads`, default OFF)
+
+- A road Country Roads plans through a village becomes a street of that village instead of being stopped at the houses. At STRUCTURE_STARTS (the road plan is read there, as Country Roads' wayside camp does; it waits for a plan that is not ready) every start of a configured village structure (`villagesIntegrateIds`: `minecraft:village_`, `ctov:`, `towns_and_towers:`) handles the non-street pieces whose box lies within road half width + `villagesIntegrateMargin` (2) of the planned centre line:
+  - **moved first**: a building (jigsaw pool piece) slides off the road by the smallest whole-block shift up to `villagesIntegrateMaxShift` (10), across the road first, then along the axes, never onto a street or within 1 block of another building, and is re-seated at the same height over the ground at its new spot;
+  - dropped only when it cannot move, plus pieces that were attached to a street only through a dropped piece. Street pieces stay and the road joins them.
+  - If the dropped pieces would cover more than `villagesIntegrateMaxLoss` (0.25) of the village's building area, nothing changes and `spareAllStructures` stays the fallback.
+- The mask half (`ChunkMaskIntegrateMixin`, `spareAll`) applies the same plan to the oracle footprint (dropped boxes removed, moved boxes shifted), so the road mask protects the houses where they now stand.
+- Cliff villages are not in the list: their pieces are chunk slices of one planned village, so dropping a slice left half houses (the first prototype took 6 of 15 slices of the waterfall village at 2752,-936 and most of its houses with them). They dock the road on their own StreetEnds gate (3.7.0).
+- Pure rules + tests: `RoadCorridor`, `PieceSkip`. Experiment: docs/experiments/2026-12-16-road-town-integration.md.
+
+## 3.7.0 - 2026-12-16 - roads dock on village StreetEnds, and a broken road is mended where it broke (village placement pass, phase 2)
+
+- **StreetEnds.** A village type publishes its road gate and street columns through its own `TownRoads` (reflection, same contract as canal-towns and ports-mod). cliff-villages 1.2.0 publishes one gate for the rugged waterfall village, on its downstream side; Country Roads docks a road on that street cell instead of stopping at the village box. New `streetEndsDock` (default on).
+- **Walk and repair at FULL.** When the traversal walker finds a painted road broken, `RoadRepair` mends the first failure on the loaded blocks and the edge is walked again: a GAP over water gets a continuous 3-wide deck (height blended between the shores, piers over deep water, written in one pass so a chunk seam in the middle is covered), a STEP is cut or filled one block toward the previous column (repeated passes grade a ramp), HEADROOM clears trees and natural ground over the road. A built block is never replaced: that edge stays broken and out of the trade graph. New `repairRoads` (default on) and `traversalRepairPasses` (40).
+
+## 3.6.0 - 2026-12-16 - roads route AROUND Lost Cities (MM-D489 follow-up)
+
+- New config `lostCitiesRouteAround` (default **on**, no-op without Lost Cities). `RouterLostCityMixin` makes Country Roads' coarse router (one 16-block cell = one chunk) refuse every chunk within 1 chunk of a Lost Cities city chunk, so a road bends round the city instead of being planned through it and having the stretch inside deleted at paint time (which left two dead-end stubs, seen at 1898 71 656 on gen7). The cells within 2 chunks of a road's two ends are exempt so a town beside a city can still be left and reached. It runs inside the route search, before the region plan is cached.
+- `PlannerLostCityMixin`: a finished plan that still runs through a city chunk, or that detours more than 2x the straight line to get round one, is dropped with a `CR-LOSTCITY-ROUTE` log line instead of being painted as stubs.
+- Paint-time guard (`RoadNetworkLostCitiesMixin`): a run of road columns touching the side of a city chunk is cleared in the neighbouring chunk, so no dead end stays within 16 blocks of a city.
+- Cost control: the router veto is on only for an edge with a city within 3 chunks of its straight line, and the city test is Lost Cities' cheap `BuildingInfo.isCityRaw` first, the full `isCity` (which runs structure avoidance and generates neighbouring structures) only for chunks the raw test calls a city. Asking the full test of every explored cell stalled world-wide road planning for 20+ minutes.
+- Needs a re-plan: region plans are cached, so existing worlds keep old roads until their region data is regenerated.
+
+## 3.5.0 - 2026-12-16 - roads never destroy a structure; port town streets and gate
+
+- `spareAllStructures` (default on): no road, verge, bank, headroom clear or tree cut inside any non-street piece box (+1 block) of any village or other structure start near the chunk, at every height, whatever `roadDestinations` says. Mask half (`PieceGuard.spareAll` in `RoadNetworkPieceGuardMixin`) drops the road columns; paint half (`RoadPainterSparedMixin` + `GuardedCanvas`) write-protects the boxes against what the painter does beside a road column. Street pieces and a town's door / gate columns stay paintable. Cause: gen7 port towns lost 7-16% of their building blocks to roads painted after the structure (docs/experiments/2026-12-16-porttown-fix.md).
+- `portTownGates` (default on): reads ports-mod 0.6.4+ `io.github.connerkward.ports.TownRoads`. A port town's street pieces leave the footprint's non-street boxes and become street band columns; the inland end of the main street is the one gate, so planned roads dock at the spine instead of crossing the waterfront row.
+- `config/countryroads-caravan.json`: `tradewind_harbor_villages:port_town` added to `roadDestinations`.
+
+## 3.3.0 - 2026-12-16 - traversal check: PAINTED no longer means walkable
+
+- New `GraphEdge.traversal()` / `traversable()` (default methods, binary-compatible) and `api.Traversal` (state UNCHECKED / OK / BROKEN, reason GAP / STEP / HEADROOM / SHORT_END, first bad position, check time). `traversable()` is true for WATER edges and for PAINTED ROAD edges that walked OK; an unchecked edge is not traversable.
+- `TraversalChecker` walks each painted ROAD edge column by column on the real blocks: a gap of more than 2 columns with no floor, a rise or drop over 1 block (stairs and slabs count half a block), no 2-block headroom (buildings, terrain), a polyline ending more than `traversalEndTolerance` (64) from its node. Resumable; loads already-generated chunks from disk a few per sweep (`traversalChunkLoads`), never generates. Results persist on the edge and fire the graph change feed. Re-walks on chunk load for unchecked/broken edges and every `traversalRecheckTicks` (1 h). Config: `verifyTraversal`, `traversalLoadChunks`, `traversalSweepTicks`.
+- `/caravanroads broken` lists broken painted roads with reason and position; `/caravanroads verify [edgeId]` queues a fresh walk.
+
+## 3.2.0 - 2026-12-15 - keep-edge buffer truncates roads instead of dropping them (MM-D533 Q238 A)
+
+- A planned edge that reaches the `keepEdgeBufferChunks` band is now cut at the band instead of refused. The piece that still holds a village end stays (the longer one when both ends survive); kept chunks beyond the band are off limits too; the cut pulls back until the road footprint (half width + 3 blocks) is clear of every band chunk and the last point is plain ground, never inside a bridge, tunnel or causeway. Decor, fields, camp and fence runs follow the cut. Pieces under 24 blocks, and edges with both ends in the band, are still refused. Each cut and each refusal is logged (first 40, then every 100th). Painting backstop unchanged.
+
+## 3.1.0 - 2026-12-15 - keepEdgeBufferChunks: no roads near the kept/new chunk boundary
+
+- New config `keepEdgeBufferChunks` (default 8 chunks = 128 blocks, 0 = off). A chunk distance transform of the keep table gives a band on both sides of the boundary; a planned edge touching the band is refused at `Planner.plan` (its camp, fields, gates go with it), band chunks are cleared in `RoadNetwork.mask` and `Camps.addStart`, farmsteads skip band lots. Roads never enter kept land. Startup logs the buffer and band chunk count; refused edges are logged.
+
+## 2.11.4 - 2026-12-15 - roads came back: the village oracle no longer vetoes towns real generation never vetoes
+
+- Run 3 planned 0 edges ("asked Country Roads to plan 0 edges in 81 regions") because `VillageOracleVetoMixin` ran canal-towns'
+  start veto on every predicted village, including canal towns and windmill hills. canal-towns' veto is a mixin on `Structure.generate`;
+  those two structure classes override `generate`, so real generation never vetoes them and they exist in the world (the canal town
+  at chunk -19,12 generated), while the oracle vetoed them (major spacing against bridge placements) and dropped every town from the
+  road graph. The oracle now skips the veto for any structure class that overrides `generate` (`CanalVeto.realGenerationVetoes`).
+
 ## 2.11.3 - 2026-12-15 - Country Roads' village oracle honours canal-towns' start veto (MM-D511 Q207)
 
 - `oracleHonorsStartVeto` (default **on**). `VillageOracle.tryGenerate` predicts villages via `findValidGenerationPoint`, so canal-towns'

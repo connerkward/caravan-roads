@@ -30,6 +30,19 @@ public final class CaravanConfig {
     public int injectionReach = 2000;        // graph.injectionReach — auto-connect spur reach
     public int waterAnchorScan = 48;         // bounded scan for a PORT node's adjacent water body
 
+    // --- TRAVERSAL CHECK (is a PAINTED road actually walkable end to end) --------------------------------
+    // Walks every painted road block by block (gaps > 2, steps > 1 without stairs/slab, no 2-block headroom, ends
+    // short of a node). Consumers read GraphEdge.traversable(); an unchecked edge is not traversable.
+    public boolean verifyTraversal = true;
+    public boolean traversalLoadChunks = true;      // load already-generated chunks from disk, a few per sweep (never generates)
+    public int traversalSweepTicks = 20;            // sweep period
+    /** Mend a painted road the walker found broken (a deck over a gap of water, a regraded step, trees cleared over the road) and walk it again; built blocks are never replaced. */
+    public boolean repairRoads = true;
+    public int traversalRepairPasses = 40;          // repair passes per edge before it stays broken (each pass mends the first failure)
+    public int traversalChunkLoads = 4;             // max chunk loads per sweep
+    public int traversalEndTolerance = 64;          // blocks an edge end may sit from its node (or gate)
+    public long traversalRecheckTicks = 72000;      // re-walk OK / BROKEN edges this often (0 = only on chunk load); 1 h default
+
     // FEATURE FLAG — physical spur painting for endpoint injection. OFF in the add-on (v1).
     // Routing an injected endpoint into the graph (demandSpur -> a PLANNED EdgeRecord) works in
     // the add-on via the planWithRetries @Invoker. PHYSICAL painting of the spur reuses Country
@@ -115,6 +128,36 @@ public final class CaravanConfig {
     // of the street band, so the road joins the street or lane it docks on without crossing kerbs and props
     // (docs/experiments/2026-12-05-road-joins-lanes.md). Routing is unchanged. Takes effect for chunks generated after a restart.
     public boolean spareDestinationPieces = true;
+    // FEATURE FLAG (default ON; Conner 2026-12-16). Roads never destroy a structure, whatever roadDestinations says: no road, verge, bank,
+    // headroom clear or tree clear on any non-street piece box (+1 block) of any structure start near the chunk, at every height. Street
+    // pieces (jigsaw streets pools, canal-towns walk columns, port town streets) stay paintable so a road joins a village's streets.
+    // Country Roads paints after structures and takes any solid block as ground, so a road through a village erased 7-16% of a port
+    // town's building blocks (docs/experiments/2026-12-16-porttown-fix.md). Takes effect for chunks generated after a restart.
+    public boolean spareAllStructures = true;
+    // PROTOTYPE (default OFF until approved; docs/experiments/2026-12-16-road-town-integration.md). A road that Country Roads plans through a
+    // village becomes a street of that village: the pieces whose box the road corridor (half width + villagesIntegrateMargin) crosses are not
+    // placed (decided at STRUCTURE_STARTS from the road plan, which is known then), streets stay and the road joins them, and the road mask no
+    // longer clears columns on the skipped houses. spareAllStructures stays the fallback when a plan is not ready or too many pieces would go.
+    public boolean villagesIntegrateRoads = false;
+    public double villagesIntegrateMargin = 2.0;       // blocks between the road edge and the nearest kept house
+    public double villagesIntegrateMaxLoss = 0.25;     // dropped pieces cover more than this share of the village's house area: change nothing
+    public int villagesIntegrateMaxShift = 10;         // a house in the corridor is moved off the road by up to this many blocks before it is dropped
+    // Jigsaw villages only. Not tradewind_cliff_villages: a rugged village's pieces are chunk slices of one planned blob (houses, terraces and
+    // stairs cut across chunk borders), so dropping a slice leaves half houses and a slice cannot move; c-cliff 2026-12-16 lost most of the
+    // waterfall village's houses that way. Cliff villages dock the road on their own StreetEnds gate (3.7.0) and keep the spare-all guard.
+    public List<String> villagesIntegrateIds = new ArrayList<>(List.of("minecraft:village_", "ctov:", "towns_and_towers:"));
+    // ROAD BUILDINGS (MM-D558, Conner 2026-12-16: no lone barns "in the middle of nowhere without being anchored to a road";
+    // farmstead/RoadBuilding). A structure listed here (exact id of a jigsaw structure; its start pool's element is placed) never generates on
+    // its own: keep its structure set empty (rustic-placement datapack). Instead every planned road offers a spot per roadAnchorEvery blocks
+    // (not near the villages at its ends); once its chunks are loaded, the first listed structure whose own biomes hold the spot is placed
+    // beside the road: long side along it, clear of every road edge by roadAnchorGap, within roadAnchorReach of the centre line, ground range
+    // at most roadAnchorMaxSlope, no water, fields, built blocks, structures or villages under it, a short path to the road. Once per spot.
+    // Log lines "[caravan] road building". Empty = off.
+    public List<String> roadAnchorStructures = new ArrayList<>();
+    public double roadAnchorEvery = 400.0;
+    public double roadAnchorReach = 24.0;
+    public double roadAnchorGap = 3.0;
+    public int roadAnchorMaxSlope = 6;          // the pad is cut/filled to its middle and tapered 1:1, so 6 = at most 3 up or down
     // Port keep-out (Conner, 2026-12-05: "make sure roads don't generate in a reasonable radius of ports and modded-town
     // docks/pier"). No road column is painted within this many blocks (horizontal, Chebyshev) of a waterside piece's
     // box: any pool element matching portKeepOutElements (same matching as streetElements, "!" excludes) in ANY village
@@ -135,6 +178,13 @@ public final class CaravanConfig {
     // razed ruin still counts as a village for roads). No effect without canal-towns. Takes effect for villages scanned after a restart.
     public boolean oracleHonorsStartVeto = true;
 
+    // Region pre-warm (default ON). Country Roads plans a whole region (an ~11x11 km village scan) inside a map-bin lock, so
+    // every chunk worker that needs it waits for minutes. When a chunk within prewarmEdgeChunks of a region border is asked
+    // about, the neighbouring regions on that side are computed ahead on prewarmThreads daemon thread(s). Takes effect live.
+    public boolean prewarmRegions = true;
+    public int prewarmEdgeChunks = 12;
+    public int prewarmThreads = 1;
+
     // FEATURE FLAG — planner skip for Sable's sub-level storage (DECISIONS 2026-12-08 14:10 E). Sable keeps every physics
     // body (ships, ragdolls) as blocks in a "plot" grid far out in the overworld (origin ~20,480,000 / 20,480,000). A
     // ragdoll can seat a player there; Country Roads' scan (and the modded town sites it evaluates) then plans
@@ -154,10 +204,21 @@ public final class CaravanConfig {
     // street band of the town: a road docks on a street and follows it instead of painting a parallel path beside it
     // (Country Roads never paints road on a band column). Same canal-towns requirement and restart rule.
     public boolean villageStreetsAreRoad = false;
+    // FEATURE FLAG (default ON; Conner 2026-12-16: "its fun to place villages along a road but it shouldn't destroy structures"). A port town
+    // (tradewind_harbor_villages:port_town, ports-mod 0.6.4+, io.github.connerkward.ports.TownRoads) puts its streets in Country Roads'
+    // street band and its gate (the inland end of the main street) is the only dock, so a road ends at the spine instead of crossing the
+    // waterfront row. Independent of roadsEndAtGates, which is canal-towns only. Takes effect for villages scanned after a restart.
+    public boolean portTownGates = true;
+    /** Villages that publish a StreetEnd (rugged villages, cliff-villages 1.2.0+): a road docks on the village's gate street instead of stopping at its box. Takes effect for villages scanned after a restart. */
+    public boolean streetEndsDock = true;
 
     // FEATURE FLAG (default ON, no-op without Lost Cities). No road column is painted in a chunk Lost Cities generates as a
     // city chunk (ruined or intact): the road ends at the city edge. Soft dependency through Lost Cities' public API.
     public boolean lostCitiesKeepOut = true;
+    // FEATURE FLAG (default ON, no-op without Lost Cities). The planner routes AROUND city chunks (plus a 1-chunk margin) instead of
+    // through them; a plan that cannot (still inside a city, or a detour over 2x the straight line) is dropped with a log line, and a
+    // paint-time run left touching a city side is cleared, so no dead-end stubs. Needs a re-plan: region plans are cached.
+    public boolean lostCitiesRouteAround = true;
     // FEATURE FLAG (default ON). Ordinary road columns planned more than roadHeightGuardAbove blocks above, or
     // roadHeightGuardBelow blocks below, the chunk's real surface at paint time, in a connected patch of at least
     // roadHeightGuardMinRun columns, are not painted (planner height came from a
@@ -171,6 +232,7 @@ public final class CaravanConfig {
     // MM-D507: chunks converted from the older world ("kept") are judged by the real ground in <world>/data/keepmask_ground.bin.
     public boolean keepGroundSampling = true;      // planner reads height/water from the table inside kept chunks
     public double keepWaterRefusePercent = 25.0;   // refuse a planned road when more than this % of its points in kept chunks are water (100 = off)
+    public int keepEdgeBufferChunks = 8;           // nothing is placed within this many chunks of the kept/new chunk boundary, either side (0 = off)
     public boolean keepNoPaintOnWater = true;      // retrofit painter skips water columns in kept chunks unless the piece is a real bridge
     // MM-D511 Q211 SEA RULE (default ON, one rule for kept and new chunks; crsupport/SeaRule). A road over water is a bridge
     // along its whole length (no fill/causeway/boardwalk in water). A crossing longer than seaMaxBridgeSpan blocks (dry gaps

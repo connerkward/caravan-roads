@@ -4,6 +4,7 @@ import dev.connerward.caravanroads.CaravanConfig;
 import dev.connerward.caravanroads.CaravanRoads;
 import dev.connerward.caravanroads.crsupport.KeepOut;
 import dev.connerward.caravanroads.crsupport.PieceGuard;
+import dev.connerward.caravanroads.crsupport.Spared;
 import dev.connerward.caravanroads.crsupport.WatersideIndex;
 import io.github.profetgit.countryroads.plan.ChunkMask;
 import io.github.profetgit.countryroads.plan.RoadNetwork;
@@ -43,10 +44,13 @@ import java.util.concurrent.atomic.AtomicLong;
 public abstract class RoadNetworkPieceGuardMixin {
 
     @Shadow @Final public VillageOracle oracle;
+    @Shadow public abstract List<BoundingBox> structureBoxes(int cx, int cz);
 
     @Unique private static final Set<ChunkMask> CARAVANROADS$DONE = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     @Unique private static final AtomicLong CARAVANROADS$CLEARED = new AtomicLong();
     @Unique private static final AtomicLong CARAVANROADS$CHUNKS = new AtomicLong();
+    @Unique private static final AtomicLong CARAVANROADS$ALL = new AtomicLong();
+    @Unique private static final AtomicLong CARAVANROADS$ALL_CHUNKS = new AtomicLong();
     @Unique private static final AtomicLong CARAVANROADS$KEPT_OUT = new AtomicLong();
     @Unique private static final AtomicLong CARAVANROADS$KEPT_OUT_CHUNKS = new AtomicLong();
 
@@ -57,14 +61,47 @@ public abstract class RoadNetworkPieceGuardMixin {
         CaravanConfig cfg = CaravanConfig.get();
         Set<String> ids = cfg.spareDestinationPieces ? cfg.allDestinationIds() : Set.of();
         int r = cfg.portKeepOutRadius;
-        if (ids.isEmpty() && r <= 0) return;
+        if (ids.isEmpty() && r <= 0 && !cfg.spareAllStructures) return;
         // The mask is already in Country Roads' cache, so another generation thread can be handed it now. Every hand-out
         // returns through this method, so holding the mask's lock until it is guarded makes every caller see the result.
         synchronized (m) {
             if (CARAVANROADS$DONE.contains(m)) return;
+            if (cfg.spareAllStructures) caravanroads$spareAll(m, cx, cz);
             if (!ids.isEmpty()) caravanroads$apply(m, cx, cz, ids);
             if (r > 0) caravanroads$keepOut(m, cx, cz, r);
             CARAVANROADS$DONE.add(m);
+        }
+    }
+
+    /**
+     * {@code spareAllStructures}: every non-street piece box of every village and every other structure start near this chunk, +1 block,
+     * at all heights. Villages: Country Roads' footprint {@code others} (for a town with custom pieces, as {@code VillageOracleTownMixin}
+     * leaves it: streets and gate passages are not in it). Other structures: {@code structureBoxes}. The town's door / gate columns stay.
+     */
+    @Unique
+    private void caravanroads$spareAll(ChunkMask m, int cx, int cz) {
+        int x0 = (cx << 4) - PieceGuard.ALL_MARGIN, z0 = (cz << 4) - PieceGuard.ALL_MARGIN;
+        int x1 = (cx << 4) + 15 + PieceGuard.ALL_MARGIN, z1 = (cz << 4) + 15 + PieceGuard.ALL_MARGIN;
+        List<int[]> boxes = new ArrayList<>();
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet exempt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        for (VillageOracle.Village v : this.oracle.find(cx - 12, cz - 12, cx + 12, cz + 12)) {
+            VillageOracle.Footprint f = this.oracle.footprint(v);
+            f = dev.connerward.caravanroads.crsupport.VillageIntegrate.filterKnown(f, CaravanConfig.get());
+            int before = boxes.size();
+            caravanroads$clip(f.others(), boxes, x0, z0, x1, z1);
+            if (boxes.size() > before) exempt.addAll(f.doorCols().keySet());
+        }
+        caravanroads$clip(this.structureBoxes(cx, cz), boxes, x0, z0, x1, z1);
+        if (boxes.isEmpty()) return;
+        Spared.put(m, new Spared.Boxes(List.copyOf(boxes), exempt::contains));
+        int n = PieceGuard.spareAll(cx, cz, m.in, boxes, exempt::contains);
+        if (n > 0) {
+            long total = CARAVANROADS$ALL.addAndGet(n);
+            long chunks = CARAVANROADS$ALL_CHUNKS.incrementAndGet();
+            if (chunks <= 40 || chunks % 100 == 0) {
+                CaravanRoads.LOG.info("CR-SPARE-ALL chunk {},{}: {} road columns on structure boxes left unpainted ({} in {} chunks so far)",
+                        cx, cz, n, total, chunks);
+            }
         }
     }
 

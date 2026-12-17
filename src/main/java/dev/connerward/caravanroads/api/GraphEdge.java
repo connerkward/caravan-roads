@@ -52,4 +52,19 @@ public interface GraphEdge {
 
     /** True when the trunk discount merged part of this edge onto an existing corridor (informational). */
     boolean isSharedCorridor();
+
+    /**
+     * Block-level walkability of this edge's painted path. Added after 3.2.0 as a default method (binary-compatible):
+     * implementors that do not walk their paths report {@link Traversal#UNCHECKED}.
+     */
+    default Traversal traversal() { return Traversal.UNCHECKED; }
+
+    /**
+     * True when a caravan could actually travel this edge. WATER edges keep their own rules (always true here);
+     * a ROAD edge needs {@link EdgeStatus#PAINTED} and a {@link Traversal.State#OK} walk. An unchecked edge is false.
+     */
+    default boolean traversable() {
+        if (kind() == EdgeKind.WATER) return true;
+        return status() == EdgeStatus.PAINTED && traversal().ok();
+    }
 }

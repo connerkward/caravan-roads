@@ -24,6 +24,50 @@ public final class GraphCommands {
                         .then(Commands.literal("status").executes(GraphCommands::status))
                         .then(Commands.literal("export").executes(GraphCommands::export))
                         .then(Commands.literal("backfill").executes(GraphCommands::backfill))));
+        // /caravanroads broken | verify [edgeId]: which painted roads a caravan could not actually travel, and why
+        dispatcher.register(Commands.literal("caravanroads").requires(s -> s.hasPermission(2))
+                .then(Commands.literal("broken").executes(GraphCommands::broken))
+                .then(Commands.literal("verify")
+                        .executes(ctx -> verify(ctx, null))
+                        .then(Commands.argument("edge", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(ctx -> verify(ctx, com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "edge"))))));
+    }
+
+    private static int broken(CommandContext<CommandSourceStack> ctx) {
+        CaravanGraphState g = CaravanGraphState.get(ctx.getSource().getLevel());
+        int ok = 0, unchecked = 0, bad = 0;
+        for (EdgeRecord e : g.edges()) {
+            if (e.kind != dev.connerward.caravanroads.api.EdgeKind.ROAD || e.status != EdgeStatus.PAINTED) continue;
+            switch (e.travState) {
+                case OK -> ok++;
+                case UNCHECKED -> unchecked++;
+                case BROKEN -> {
+                    bad++;
+                    if (bad <= 40) {
+                        final String line = e.id + "  " + e.nodeA + " -> " + e.nodeB + "  " + e.traversal().describe();
+                        ctx.getSource().sendSuccess(() -> Component.literal(line), false);
+                    }
+                }
+            }
+        }
+        final String sum = "Painted roads: " + ok + " walkable, " + bad + " broken" + (bad > 40 ? " (first 40 listed)" : "") + ", " + unchecked
+                + " unchecked, " + dev.connerward.caravanroads.graph.TraversalChecker.pending() + " queued";
+        ctx.getSource().sendSuccess(() -> Component.literal(sum), false);
+        return bad;
+    }
+
+    private static int verify(CommandContext<CommandSourceStack> ctx, String edgeId) {
+        CaravanGraphState g = CaravanGraphState.get(ctx.getSource().getLevel());
+        int n = 0;
+        for (EdgeRecord e : g.edges()) {
+            if (e.kind != dev.connerward.caravanroads.api.EdgeKind.ROAD || e.status != EdgeStatus.PAINTED) continue;
+            if (edgeId != null && !e.id.equals(edgeId.trim())) continue;
+            dev.connerward.caravanroads.graph.TraversalChecker.request(e.id);
+            n++;
+        }
+        final int queued = n;
+        ctx.getSource().sendSuccess(() -> Component.literal("Queued " + queued + " painted road(s) for a fresh walk"), false);
+        return n;
     }
 
     private static int status(CommandContext<CommandSourceStack> ctx) {

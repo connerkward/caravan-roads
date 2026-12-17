@@ -17,6 +17,8 @@
     "RoadNetworkPieceGuardMixin",
     "RoadNetworkLostCitiesMixin",
     "RoadPainterHeightGuardMixin",
+    "RoadPainterSparedMixin",
+    "ChunkGeneratorRealStartsMixin",
     "VillageOracleStreetMixin",
     "DockingKeepOutMixin",
     "VillageOracleTownMixin",
@@ -31,12 +33,21 @@
     "PrefetchSablePlotMixin",
     "RoadNetworkSablePlotMixin",
     "RoadNetworkSpawnGateMixin",
+    "RoadNetworkPrewarmMixin",
     "RoadGateSpawnMixin",
     "RoadGateAccess",
     "TerrainSamplerKeepMixin",
     "PlannerKeepWaterMixin",
+    "PlannerLostCityMixin",
+    "RouterLostCityMixin",
+    "PlannerKeepEdgeMixin",
+    "KeepEdgeMaskMixin",
+    "CampsKeepEdgeMixin",
     "PlannerSeaRuleMixin",
-    "FieldPlannerFarmsteadMixin"
+    "FieldPlannerFarmsteadMixin",
+    "VillageOracleIntegrateMixin",
+    "ChunkMaskIntegrateMixin",
+    "ChunkGeneratorIntegrateMixin"
   ],
   "injectors": {
     "defaultRequire": 1

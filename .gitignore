@@ -1,6 +1,10 @@
+# Build output
 build/
-run/
-runs/
+run-server/
 .gradle/
+
+# Country Roads jar is a build input the user supplies — it is Profet's work, never committed here.
 libs/*.jar
+
+# Logs / scratch
 *.log

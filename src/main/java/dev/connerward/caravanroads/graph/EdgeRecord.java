@@ -35,6 +35,21 @@ public final class EdgeRecord {
     public int bottleneckWidth = -1;
     public int bottleneckDepth = -1;
 
+    /** Block-level walk result (see {@link dev.connerward.caravanroads.api.Traversal}); UNCHECKED until walked. */
+    public dev.connerward.caravanroads.api.Traversal.State travState = dev.connerward.caravanroads.api.Traversal.State.UNCHECKED;
+    public dev.connerward.caravanroads.api.Traversal.Reason travReason = dev.connerward.caravanroads.api.Traversal.Reason.NONE;
+    public BlockPos travBad;
+    public String travDetail = "";
+    public long travChecked;
+
+    public dev.connerward.caravanroads.api.Traversal traversal() {
+        return new dev.connerward.caravanroads.api.Traversal(travState, travReason, travBad, travDetail, travChecked);
+    }
+
+    public void setTraversal(dev.connerward.caravanroads.api.Traversal t) {
+        travState = t.state(); travReason = t.reason(); travBad = t.firstBad(); travDetail = t.detail(); travChecked = t.checkedAt();
+    }
+
     /** Captured gallows-sign block positions on this edge, each tied to the destination node it names. */
     public final java.util.List<SignRef> signs = new java.util.ArrayList<>();
 
@@ -142,6 +157,13 @@ public final class EdgeRecord {
             t.putInt("vwidth", bottleneckWidth);
             t.putInt("vdepth", bottleneckDepth);
         }
+        if (travState != dev.connerward.caravanroads.api.Traversal.State.UNCHECKED) {
+            t.putString("tstate", travState.name());
+            t.putString("treason", travReason.name());
+            if (travBad != null) t.putLong("tbad", travBad.asLong());
+            t.putString("tdetail", travDetail);
+            t.putLong("tchk", travChecked);
+        }
         long[] pl = new long[polyline.size()];
         for (int i = 0; i < pl.length; i++) pl[i] = polyline.get(i).asLong();
         t.putLongArray("poly", pl);
@@ -171,6 +193,18 @@ public final class EdgeRecord {
             e.maxVesselClass = t.getInt("vclass");
             e.bottleneckWidth = t.getInt("vwidth");
             e.bottleneckDepth = t.getInt("vdepth");
+        }
+        if (t.contains("tstate")) {
+            try {
+                e.travState = dev.connerward.caravanroads.api.Traversal.State.valueOf(t.getString("tstate"));
+                e.travReason = dev.connerward.caravanroads.api.Traversal.Reason.valueOf(t.getString("treason"));
+            } catch (IllegalArgumentException ex) {
+                e.travState = dev.connerward.caravanroads.api.Traversal.State.UNCHECKED;
+                e.travReason = dev.connerward.caravanroads.api.Traversal.Reason.NONE;
+            }
+            if (t.contains("tbad")) e.travBad = BlockPos.of(t.getLong("tbad"));
+            e.travDetail = t.getString("tdetail");
+            e.travChecked = t.getLong("tchk");
         }
         for (long l : t.getLongArray("poly")) e.polyline.add(BlockPos.of(l));
         for (Tag tag : t.getList("signs", Tag.TAG_COMPOUND)) {

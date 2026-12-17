@@ -44,6 +44,12 @@ public final class CaravanRoads {
                 event.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
         dev.connerward.caravanroads.crsupport.KeepGround.setCurrent(kg);
         LOG.info("keep-ground table (MM-D507): {}", kg == null ? "none in this world, keep rules off" : kg.size() + " kept chunks");
+        int buf = dev.connerward.caravanroads.CaravanConfig.get().keepEdgeBufferChunks;
+        dev.connerward.caravanroads.crsupport.KeepEdge ke = kg == null ? null : dev.connerward.caravanroads.crsupport.KeepEdge.build(kg.keys(), buf);
+        dev.connerward.caravanroads.crsupport.KeepEdge.setCurrent(ke);
+        dev.connerward.caravanroads.crsupport.KeepEdge.REFUSED.set(0);
+        dev.connerward.caravanroads.crsupport.KeepEdge.TRUNCATED.set(0);
+        LOG.info("keep-edge buffer: {} chunks ({} blocks), {} buffered chunks{}", buf, buf * 16, ke == null ? 0 : ke.bandChunks(), ke == null ? " (off)" : "");
     }
 
     @SubscribeEvent
@@ -70,6 +76,8 @@ public final class CaravanRoads {
             dev.connerward.caravanroads.graph.SpawnRoads.tick(CaravanServer.server());
             dev.connerward.caravanroads.bridges.Drawbridges.tick(CaravanServer.server());
             dev.connerward.caravanroads.farmstead.Farmstead.tick(CaravanServer.server());
+            dev.connerward.caravanroads.farmstead.RoadBuilding.tick(CaravanServer.server());
+            dev.connerward.caravanroads.graph.TraversalChecker.tick(CaravanServer.server());
         }
     }
 
@@ -83,19 +91,23 @@ public final class CaravanRoads {
     public void onChunkLoad(ChunkEvent.Load event) {
         if (event.getChunk() instanceof LevelChunk lc && lc.getLevel() instanceof ServerLevel sl) {
             dev.connerward.caravanroads.graph.CaravanHooks.onChunkPainted(sl, lc);
+            dev.connerward.caravanroads.graph.TraversalChecker.onChunkLoad(sl, lc);
         }
     }
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
         dev.connerward.caravanroads.graph.SpawnRoads.clear();
+        dev.connerward.caravanroads.graph.TraversalChecker.clear();
         dev.connerward.caravanroads.crsupport.SpawnGate.clear();
         dev.connerward.caravanroads.bridges.Drawbridges.clear();
         dev.connerward.caravanroads.farmstead.Farmstead.clear();
+        dev.connerward.caravanroads.farmstead.RoadBuilding.clear();
         CaravanServer.clear();
         dev.connerward.caravanroads.graph.CaravanGraphState.clearLive();
         CrNoLoad.clear();
         dev.connerward.caravanroads.crsupport.KeepOut.clearRegistered();
         dev.connerward.caravanroads.crsupport.KeepGround.setCurrent(null);
+        dev.connerward.caravanroads.crsupport.KeepEdge.setCurrent(null);
     }
 }

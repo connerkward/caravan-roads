@@ -11,7 +11,7 @@ Needs a browser check: the slug `caravan-roads` and the project name could not b
 - License: MIT
 - Source: https://github.com/connerkward/caravan-roads (proposed public repo, not created yet)
 - Issues: https://github.com/connerkward/caravan-roads/issues
-- Logo: `publish/icon-400.png` (400x400)
+- Logo: `publish/icon.png` (400x400)
 
 ## File upload
 - File: `caravanroads-neoforge-1.21.1-<version>.jar`; release type: release (or beta for the first upload, Conner decides)

@@ -64,8 +64,10 @@ public abstract class VillageOracleVetoMixin {
             var entry = (StructureSet.StructureSelectionEntry) call[0];
             ChunkPos cp = (ChunkPos) call[1];
             Structure self = entry.structure().value();
+            if (!CanalVeto.realGenerationVetoes(self)) return r;   // real generation never vetoes this class (overrides generate), so it exists
             Structure.GenerationStub stub = (Structure.GenerationStub) o.get();
-            Supplier<BoundingBox> bb = () -> VillageOracle.jigsaw(() -> stub.getPiecesBuilder().build().calculateBoundingBox());
+            // memoised: StartVeto.check calls bb.get() up to 4x and each build re-runs jigsaw + bridge generation (cr-deadlock.md)
+            Supplier<BoundingBox> bb = new dev.connerward.caravanroads.crsupport.Memo<>(() -> VillageOracle.jigsaw(() -> stub.getPiecesBuilder().build().calculateBoundingBox()));
             String why = FastHeights.with(() -> CanalVeto.check(level.registryAccess(), generator, generator.getBiomeSource(), randomState,
                     state.getLevelSeed(), cp, self, bb, level));
             if (why != null) {
