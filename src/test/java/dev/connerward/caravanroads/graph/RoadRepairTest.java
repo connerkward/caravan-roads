@@ -78,11 +78,58 @@ class RoadRepairTest {
         for (int x = 15; x <= 24; x++) for (int z = -1; z <= 1; z++) assertEquals(Mat.NATURAL, g.mat(x, 64, z), "deck block under the road at " + x + "," + z);   // the deck is written across the seam columns 15..24 in one pass
     }
 
+    /** MM-D616: a deck run that crosses a chunk that is not loaded yet is a wait, not a verdict: the checker asks for the chunk and tries again */
+    @Test void aRunOverAnUnloadedChunkWaitsAndThenBridges() {
+        Grid g = new Grid(64);
+        for (int x = 15; x <= 24; x++) { g.ground[x] = 58; g.water[x] = 63; }
+        var broken = walk(g, 65);
+        TraversalWalker.World noChunk = (x, z) -> (x >= 18 && x <= 21) ? null : g.column(x, z);     // the middle of the river is in an unloaded chunk
+        var r = RoadRepair.repair(broken, road(65), noChunk, g);
+        assertFalse(r.repaired());
+        assertTrue(r.waiting(), "red: it used to be a final 'not repairable'");
+        var again = RoadRepair.repair(broken, road(65), g, g);                                      // the chunks have come in
+        assertTrue(again.repaired(), again.what());
+        assertFalse(again.waiting());
+    }
+
+    /** gen11 -998,958: a half-built bridge has posts and rails on the side columns; the repair decks the middle and leaves them alone */
+    @Test void railsAndPostsOnTheSideOfTheDeckDoNotBlockTheRepair() {
+        Grid g = new Grid(64);
+        for (int x = 15; x <= 24; x++) { g.ground[x] = 58; g.water[x] = 63; }
+        for (int x = 15; x <= 24; x++) { g.over.put(Grid.k(x, 66, 1), Mat.BUILT); g.over.put(Grid.k(x, 64, -1), Mat.TREE); }   // a rail over z=+1 and a log post at deck height (y 64) on z=-1
+        var r = RoadRepair.repair(walk(g, 65), road(65), g, g);
+        assertTrue(r.repaired(), r.what());
+        for (var e : r.edits()) assertEquals(0, e.z(), "only the middle column is written: " + e);
+    }
+
+    @Test void aRoadThatDropsIntoALakeIsBridgedToTheFarShoreNotGradedDownTheBed() {
+        Grid g = new Grid(64);
+        for (int x = 15; x <= 24; x++) { g.ground[x] = 61; g.water[x] = 63; }     // a lake 3 deep: the bed is 4 below the road, a STEP drop with water over it
+        var before = walk(g, 65);
+        assertFalse(before.ok(), "red: the unrepaired road drops into the lake");
+        assertEquals(Reason.STEP, before.reason());
+        var r = RoadRepair.repair(before, road(65), g, g);
+        assertTrue(r.repaired(), r.what());
+        assertTrue(r.what().startsWith("deck over"), r.what());
+        assertEquals(1, mend(g, 65, 5), "one pass lays the whole deck");
+        assertTrue(walk(g, 65).ok());
+        for (int x = 15; x <= 24; x++) assertEquals(Mat.NATURAL, g.mat(x, 64, 0), "deck at road height over the lake at " + x);
+    }
+
+    @Test void aDropOnDryLandIsStillRegraded() {
+        Grid g = new Grid(64);
+        for (int x = 20; x < N; x++) g.ground[x] = 61;
+        var r = RoadRepair.repair(walk(g, 65), road(65), g, g);
+        assertTrue(r.repaired(), r.what());
+        assertTrue(r.what().startsWith("fill") || r.what().startsWith("cut"), r.what());
+    }
+
     @Test void aGapOverLandIsNotBridged() {
         Grid g = new Grid(64);
         for (int x = 15; x <= 24; x++) g.ground[x] = 40;                         // a dry ravine
         var r = RoadRepair.repair(walk(g, 65), road(65), g, g);
         assertFalse(r.repaired(), r.what());
+        assertFalse(r.waiting(), "a verdict, not a wait");
     }
 
     @Test void aStepIsRegradedIntoARamp() {

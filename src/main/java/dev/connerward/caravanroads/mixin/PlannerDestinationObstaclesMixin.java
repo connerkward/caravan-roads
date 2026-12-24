@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * {@code CaravanConfig.destinationBuildingsAreObstacles} (flag, default OFF; DECISIONS 2026-12-05 19:05, "Collingwood road:
+ * {@code CaravanConfig.destinationBuildingsAreObstacles} (flag, default ON; DECISIONS 2026-12-05 19:05, "Collingwood road:
  * R1"). {@link RoadNetworkDestinationsMixin} lifts every configured road destination out of Country Roads' obstacle oracle,
  * so a destination is not both the goal and something to route around. Side effect: the coarse route ignores the
  * destination's own buildings, and at Fort Collingwood it reached the gate from inside the fort, through five buildings.

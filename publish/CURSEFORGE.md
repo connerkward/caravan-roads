@@ -5,9 +5,9 @@ Needs a browser check: the slug `caravan-roads` and the project name could not b
 ## Project
 - Name: Caravan Roads
 - Slug: `caravan-roads` (set at creation; check availability)
-- Summary: Records Country Roads' village road network as a saved, queryable graph with an add-on API. Server side.
+- Summary: Records Country Roads' village road network as a saved, queryable graph with an add-on API. Draws every road on the Map Atlases map.
 - Class: Mods (Minecraft). Category: World Gen (and Server Utility, API and Library if the form allows more than one).
-- Game version: 1.21.1. Mod loader: NeoForge. Environment: server required, client optional.
+- Game version: 1.21.1. Mod loader: NeoForge. Environment: server required, client optional (Atlas map overlay).
 - License: MIT
 - Source: https://github.com/connerkward/caravan-roads (proposed public repo, not created yet)
 - Issues: https://github.com/connerkward/caravan-roads/issues

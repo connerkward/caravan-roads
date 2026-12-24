@@ -51,7 +51,8 @@ public final class GraphCommands {
             }
         }
         final String sum = "Painted roads: " + ok + " walkable, " + bad + " broken" + (bad > 40 ? " (first 40 listed)" : "") + ", " + unchecked
-                + " unchecked, " + dev.connerward.caravanroads.graph.TraversalChecker.pending() + " queued";
+                + " unchecked, " + dev.connerward.caravanroads.graph.TraversalChecker.pending() + " queued; "
+                + dev.connerward.caravanroads.graph.TraversalChecker.loadStats();
         ctx.getSource().sendSuccess(() -> Component.literal(sum), false);
         return bad;
     }

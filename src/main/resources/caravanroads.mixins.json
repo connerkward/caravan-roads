@@ -11,6 +11,7 @@
     "RoadPainterDecorMixin",
     "RoadPainterSignMixin",
     "RoadNetworkCaptureMixin",
+    "RoadNetworkFallbackGuardMixin",
     "RoadNetworkDestinationsMixin",
     "RoadNetworkThinningMixin",
     "RoadNetworkInvoker",
@@ -47,7 +48,18 @@
     "FieldPlannerFarmsteadMixin",
     "VillageOracleIntegrateMixin",
     "ChunkMaskIntegrateMixin",
-    "ChunkGeneratorIntegrateMixin"
+    "ChunkGeneratorIntegrateMixin",
+    "TerrainSamplerStatsMixin",
+    "RouterStatsMixin",
+    "TerrainSamplerFastMixin",
+    "RoadNetworkStatsMixin",
+    "VillageOracleAccess",
+    "StructureOracleAccess",
+    "RoadNetworkOracleStoreMixin",
+    "RoadNetworkRealCheckMixin",
+    "RoadNetworkPlanSafeMixin",
+    "VillageOracleScanAccess",
+    "RoadClearStoreMixin"
   ],
   "injectors": {
     "defaultRequire": 1

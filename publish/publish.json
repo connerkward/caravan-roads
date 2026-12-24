@@ -2,12 +2,12 @@
   "mod_id": "tradewind_caravan_roads",
   "display_name": "Caravan Roads",
   "slug": "caravan-roads",
-  "summary": "Keeps a map of the roads Country Roads lays between villages, so caravans, traders and other mods follow real routes. Adds farmsteads along the roads. Server-side add-on.",
+  "summary": "Keeps a map of the roads Country Roads lays between villages, so caravans, traders and other mods follow real routes. Draws every road on your Map Atlases map. Adds farmsteads along the roads.",
   "tagline": "Every village joined by road, and remembered",
   "license_id": "MIT",
   "version_from": "gradle.properties",
   "jar": "build/libs/caravanroads-neoforge-1.21.1-{version}.jar",
-  "client_side": "unsupported",
+  "client_side": "optional",
   "server_side": "required",
   "modrinth_categories": [
     "worldgen",
@@ -25,6 +25,14 @@
       "curseforge_project_id": 1777943,
       "type": "required",
       "note": "Not on Modrinth (searched 2026-12-15); All Rights Reserved, third-party distribution off on CurseForge. Declared only, never bundled."
+    },
+    {
+      "name": "Map Atlases",
+      "modrinth": "map-atlases-forge",
+      "curseforge": "map-atlases",
+      "curseforge_project_id": 519759,
+      "type": "optional",
+      "note": "Client side only: draws the road graph on the Atlas screen when both mods are on the client."
     }
   ],
   "links": {
@@ -65,21 +73,28 @@
       "description": "The road arriving at a plains village; every village becomes a graph node."
     },
     {
-      "file": "caravan-roads-06-graph-export.png",
-      "title": "Exported road graph",
-      "description": "/countryroads graph export rendered with tools/render_graph.py: 53 villages and 50 roads around spawn on a fresh world."
+      "file": "caravan-roads-06-atlas-roads.png",
+      "title": "Roads on the Atlas map",
+      "description": "Integrated with the Map Atlases mod: press M and every village and road Caravan Roads knows is drawn on the Atlas map."
     }
   ],
   "export": {
     "exclude": [
       "libs/**",
       "docs/TODO.md",
-      "publish/RELEASE.md"
+      "publish/RELEASE.md",
+      "publish/features.json"
     ],
     "jar_exclude": []
   },
   "curseforge": {
     "project_id": 1878867,
-    "url": "https://www.curseforge.com/minecraft/mc-mods/caravan-roads"
+    "url": "https://www.curseforge.com/minecraft/mc-mods/caravan-roads",
+    "files": {
+      "3.12.9": 10543866,
+      "3.12.17": 10556478,
+      "3.13.0": 10561365,
+      "3.13.3": 10563606
+    }
   }
 }

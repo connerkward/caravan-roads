@@ -20,10 +20,7 @@ public final class VillageIntegrate {
     private VillageIntegrate() {}
 
     public static boolean idMatches(ResourceLocation id, CaravanConfig cfg) {
-        if (id == null) return false;
-        String s = id.toString();
-        for (String p : cfg.villagesIntegrateIds) if (s.startsWith(p)) return true;
-        return false;
+        return id != null && IntegrateIds.matches(id.toString(), cfg.villagesIntegrateIds);
     }
 
     /**

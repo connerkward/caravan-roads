@@ -47,3 +47,11 @@ type = "required"
 versionRange = "[1.21.1,1.22)"
 ordering = "NONE"
 side = "BOTH"
+
+# Map Atlases is optional: with it on the client, the road graph is drawn on the atlas screen.
+[[dependencies.tradewind_caravan_roads]]
+modId = "map_atlases"
+type = "optional"
+versionRange = "[1.21-7.0,)"
+ordering = "NONE"
+side = "CLIENT"

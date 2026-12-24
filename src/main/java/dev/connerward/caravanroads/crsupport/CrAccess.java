@@ -33,7 +33,7 @@ public final class CrAccess {
     public static EdgePlan demandEdge(RoadNetwork net, Edge e) {
         List<EdgePlan> trunks = new ArrayList<>();
         for (Edge d : net.trunkDeps(e)) {
-            EdgePlan dp = net.plan(d).join();
+            EdgePlan dp = PlanSafe.await(net.plan(d), PlanSafe.WAIT_MS);
             if (dp != null) {
                 trunks.add(dp);
             }

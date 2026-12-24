@@ -44,6 +44,10 @@ public final class CaravanHooks {
         if (va == null || vb == null) return;
 
         String idA = nodeId(va), idB = nodeId(vb);
+        if (idA.equals(idB)) {   // MM-434: two villages of different structure sets at one chunk share a node id; not a road
+            dev.connerward.caravanroads.CaravanRoads.LOG.info("CR-GRAPH refused self-loop edge {} + {} at chunk {}", va.structure(), vb.structure(), va.chunk());
+            return;
+        }
         NodeRecord na = villageNode(idA, va, plan.nameA);
         NodeRecord nb = villageNode(idB, vb, plan.nameB);
 

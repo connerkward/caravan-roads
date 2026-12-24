@@ -32,8 +32,12 @@ public final class CaravanRoads {
     public static final String MODID = "tradewind_caravan_roads";
     public static final Logger LOG = LoggerFactory.getLogger("tradewind_caravan_roads");
 
-    public CaravanRoads() {
+    public CaravanRoads(net.neoforged.bus.api.IEventBus modBus) {
         NeoForge.EVENT_BUS.register(this);
+        // Road graph on the Map Atlases screen: server sends it to clients that have the mod, the client draws it when Map Atlases is loaded.
+        dev.connerward.caravanroads.atlas.AtlasOverlay atlas = new dev.connerward.caravanroads.atlas.AtlasOverlay();
+        dev.connerward.caravanroads.atlas.AtlasOverlay.init(modBus);
+        NeoForge.EVENT_BUS.register(atlas);
         LOG.info("Caravan Roads loaded — graph capture add-on for Country Roads");
     }
 
@@ -73,6 +77,7 @@ public final class CaravanRoads {
         if (CaravanServer.server() != null) {
             CaravanInit.serverTick(CaravanServer.server());
             CrNoLoad.tick(CaravanServer.server());
+            dev.connerward.caravanroads.crsupport.RoadClear.tick(CaravanServer.server());
             dev.connerward.caravanroads.graph.SpawnRoads.tick(CaravanServer.server());
             dev.connerward.caravanroads.bridges.Drawbridges.tick(CaravanServer.server());
             dev.connerward.caravanroads.farmstead.Farmstead.tick(CaravanServer.server());
@@ -92,11 +97,13 @@ public final class CaravanRoads {
         if (event.getChunk() instanceof LevelChunk lc && lc.getLevel() instanceof ServerLevel sl) {
             dev.connerward.caravanroads.graph.CaravanHooks.onChunkPainted(sl, lc);
             dev.connerward.caravanroads.graph.TraversalChecker.onChunkLoad(sl, lc);
+            if (sl == sl.getServer().overworld()) dev.connerward.caravanroads.crsupport.RoadClear.touched(lc.getPos());
         }
     }
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
+        dev.connerward.caravanroads.crsupport.OracleStore.stop();
         dev.connerward.caravanroads.graph.SpawnRoads.clear();
         dev.connerward.caravanroads.graph.TraversalChecker.clear();
         dev.connerward.caravanroads.crsupport.SpawnGate.clear();
@@ -106,6 +113,7 @@ public final class CaravanRoads {
         CaravanServer.clear();
         dev.connerward.caravanroads.graph.CaravanGraphState.clearLive();
         CrNoLoad.clear();
+        dev.connerward.caravanroads.crsupport.RoadClear.clear();
         dev.connerward.caravanroads.crsupport.KeepOut.clearRegistered();
         dev.connerward.caravanroads.crsupport.KeepGround.setCurrent(null);
         dev.connerward.caravanroads.crsupport.KeepEdge.setCurrent(null);

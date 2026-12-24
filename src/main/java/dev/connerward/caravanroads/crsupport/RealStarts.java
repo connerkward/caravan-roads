@@ -45,8 +45,9 @@ public final class RealStarts {
                 }
                 for (StructureStart st : starts) {
                     if (seen.put(st, Boolean.TRUE) != null || !st.isValid()) continue;
+                    boolean whole = structured(sm.registryAccess(), st);
                     for (StructurePiece p : st.getPieces()) {
-                        if (isStreet(p)) continue;
+                        if (whole ? isGate(p) : isStreet(p)) continue;
                         var b = p.getBoundingBox();
                         if (b.maxX() < (cp.x << 4) - 2 || b.minX() > (cp.x << 4) + 17 || b.maxZ() < (cp.z << 4) - 2 || b.minZ() > (cp.z << 4) + 17) continue;
                         out.add(new int[]{b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ()});
@@ -79,8 +80,9 @@ public final class RealStarts {
             if (c == null) continue;
             for (StructureStart st : c.getAllStarts().values()) {
                 if (seen.put(st, Boolean.TRUE) != null || !st.isValid()) continue;
+                boolean whole = structured(level.registryAccess(), st);
                 for (StructurePiece p : st.getPieces()) {
-                    if (isStreet(p)) continue;
+                    if (whole ? isGate(p) : isStreet(p)) continue;
                     var b = p.getBoundingBox();
                     if (b.maxX() < (cp.x << 4) - 2 || b.minX() > (cp.x << 4) + 17 || b.maxZ() < (cp.z << 4) - 2 || b.minZ() > (cp.z << 4) + 17) continue;
                     out.add(new int[]{b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ()});
@@ -88,6 +90,22 @@ public final class RealStarts {
             }
         }
         return out;
+    }
+
+    /** MM-D622: is this start a structured town (all its pieces but the gates are spared, the street pieces too)? */
+    public static boolean structured(net.minecraft.core.RegistryAccess access, StructureStart st) {
+        var cfg = dev.connerward.caravanroads.CaravanConfig.get();
+        if (!cfg.structuredTownsEndAtEdge) return false;
+        try {
+            var key = access.registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).getKey(st.getStructure());
+            return key != null && StructuredTowns.matches(key.toString(), cfg.structuredTownIds);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    public static boolean isGate(StructurePiece p) {
+        return p instanceof PoolElementStructurePiece pe && StructuredTowns.isGate(pe.getElement().toString());
     }
 
     public static boolean isStreet(StructurePiece p) {

@@ -37,8 +37,11 @@ public final class RoadRepair {
     public record Edit(int x, int y, int z, Op op) {}
 
     /** {@code edits} empty = no repair possible; {@code what} is one log line either way */
-    public record Result(List<Edit> edits, String what) {
-        static Result none(String why) { return new Result(List.of(), why); }
+    public record Result(List<Edit> edits, String what, boolean waiting) {
+        public Result(List<Edit> edits, String what) { this(edits, what, false); }
+        static Result none(String why) { return new Result(List.of(), why, false); }
+        /** the repair needs a column whose chunk is not loaded (yet): not a verdict, ask for the chunk and try again */
+        static Result waiting(String why) { return new Result(List.of(), why, true); }
         public boolean repaired() { return !edits.isEmpty(); }
     }
 
@@ -77,11 +80,20 @@ public final class RoadRepair {
 
     // ---------------------------------------------------------------- GAP: a deck over water
     private static Result gap(List<int[]> cols, int i, Pt at, TraversalWalker.World w, Ground g) {
-        int y0 = at.y(), j = -1, y1 = 0;
-        for (int k = i + 1; k < cols.size() && k <= i + MAX_RUN; k++) {
+        return deck(cols, i, at, at.y(), i + 1, w, g, false);
+    }
+
+    /**
+     * A deck from column i at feet height y0 to the next floor on the polyline. {@code dryOnly}: a floor under water does not end the run (a road that drops
+     * into a lake is bridged to the far shore, not graded down to the lake bed, MM-400); the scan starts at column {@code from}.
+     */
+    private static Result deck(List<int[]> cols, int i, Pt at, int y0, int from, TraversalWalker.World w, Ground g, boolean dryOnly) {
+        int j = -1, y1 = 0;
+        for (int k = from; k < cols.size() && k <= i + MAX_RUN; k++) {
             Column c = w.column(cols.get(k)[0], cols.get(k)[1]);
-            if (c == null) return Result.none("run reaches an unloaded column");
+            if (c == null) return Result.waiting("run reaches an unloaded column");
             int f = floorNear(c, y0, 4);
+            if (f != Integer.MIN_VALUE && dryOnly && submerged(cols.get(k), f, g)) f = Integer.MIN_VALUE;
             if (f != Integer.MIN_VALUE) { j = k; y1 = f; break; }
         }
         if (j < 0) return Result.none("no floor within " + MAX_RUN + " columns: not a bridgeable gap");
@@ -102,13 +114,20 @@ public final class RoadRepair {
             for (int o = -1; o <= 1; o++) {
                 int x = cx[0] + pr[0] * o, z = cx[1] + pr[1] * o, deckY = feet - 1;
                 Mat m = g.mat(x, deckY, z);
+                // the side columns of the 3-wide deck are optional: a half-built bridge has its own posts and rails there (gen11 -998,958: stripped
+                // log posts and fences with the planks missing between them); the walk only needs the middle column. Never replace a post or rail.
+                boolean side = o != 0;
+                if (side && m != Mat.OPEN && m != Mat.WATER) continue;
                 if (m == Mat.BUILT || m == Mat.NATURAL) return Result.none("a built or solid block in the way at " + x + "," + deckY + "," + z);
                 out.add(new Edit(x, deckY, z, Op.DECK));
+                boolean railed = false;
                 for (int dy = 0; dy <= 2; dy++) {
                     Mat above = g.mat(x, feet + dy, z);
+                    if (above == Mat.BUILT && side) { out.removeIf(e -> e.x() == x && e.z() == z); railed = true; break; }   // a rail over a side column: leave that column as it is
                     if (above == Mat.BUILT) return Result.none("a built block over the deck at " + x + "," + (feet + dy) + "," + z);
                     if (above == Mat.TREE || above == Mat.NATURAL) out.add(new Edit(x, feet + dy, z, Op.AIR));
                 }
+                if (railed) continue;
                 if (o != 0 && k % 4 == 0) {
                     int bed = deckY - 1;
                     while (bed > deckY - 40 && g.mat(x, bed, z) == Mat.WATER) bed--;
@@ -117,6 +136,11 @@ public final class RoadRepair {
             }
         }
         return new Result(out, "deck over " + len + " columns " + cols.get(i)[0] + "," + cols.get(i)[1] + " to " + cols.get(j)[0] + "," + cols.get(j)[1] + ", feet " + y0 + " to " + y1);
+    }
+
+    /** the floor at feet height f is under water: the feet cell or the one above holds water */
+    private static boolean submerged(int[] c, int f, Ground g) {
+        return g.mat(c[0], f, c[1]) == Mat.WATER || g.mat(c[0], f + 1, c[1]) == Mat.WATER;
     }
 
     /** y of the top water block in the column near the road height, or MIN_VALUE when it has none */
@@ -129,10 +153,12 @@ public final class RoadRepair {
     private static Result step(List<int[]> cols, int i, Pt at, TraversalWalker.World w, Ground g) {
         if (i == 0) return Result.none("step at the first column");
         Column pc = w.column(cols.get(i - 1)[0], cols.get(i - 1)[1]);
-        if (pc == null) return Result.none("previous column not loaded");
+        if (pc == null) return Result.waiting("previous column not loaded");
         int py = floorNear(pc, at.y(), 6);
         if (py == Integer.MIN_VALUE) return Result.none("no floor under the previous column");
         int diff = at.y() - py;
+        // a drop into water is not a slope to grade down the lake bed: bridge it to the far shore
+        if (diff < 0 && submerged(cols.get(i), at.y(), g)) return deck(cols, i, at, py, i, w, g, true);
         if (Math.abs(diff) > MAX_STEP) return Result.none("a " + Math.abs(diff) + " block step is a cliff, not a step");
         int target = py + Integer.signum(diff);                    // one block toward the new height: passes build a ramp
         int[] cx = cols.get(i), pr = across(cols, i);

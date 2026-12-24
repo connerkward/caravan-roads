@@ -22,6 +22,8 @@ public final class CaravanConfig {
     private static final Logger LOG = LoggerFactory.getLogger("countryroads/caravan");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
+    /** Send the whole road graph to clients that have Caravan Roads, to draw on the Map Atlases screen (a client without Map Atlases ignores it). */
+    public boolean atlasOverlay = true;
     public boolean captureGraph = true;      // graph.capture — record nodes/edges as CR plans them
     // graph.exportJson — write world/data/countryroads/graph.json. OFF by default: nothing reads it
     // (debug/tooling only). When on, the write is async + throttled (see GraphJsonExport).
@@ -105,21 +107,24 @@ public final class CaravanConfig {
     public int spawnRoadRadius = 0;
     public int spawnRoadTickets = 6;
     public int spawnRoadTimeoutTicks = 1200;
-    // FEATURE FLAG (default OFF; MM-223). Near spawn, chunk generation does not wait for Country Roads to compute road plans:
+    // DEFAULT ON since 3.12.0 (MM-D637, Conner: "start generating immediately, so if someone downloads this mod they dont wait there for 40
+    // minutes"). Chunk generation never waits for the road scan: on a fresh world the first region's oracle scan took 40+ minutes and held every
+    // chunk. The radius default covers the whole world, so no chunk waits; roads are painted in afterwards by Country Roads' retrofit. (MM-223;)
+    // Near spawn, chunk generation does not wait for Country Roads to compute road plans:
     // Country Roads' plansReady, called on chunk workers for chunks within spawnGateRadius blocks of spawn, answers "not
     // ready" until the same call has finished once in the background, and its camp/road gates there do at once what its 2 s
     // wait cap does (roads painted in by its retrofit; a wayside camp there may be skipped). Planning is unchanged.
     // Fresh a fresh world: the server thread otherwise waits ~1,000 s at boot (docs/experiments/2026-12-14-mm133-worldgen-profile.md).
     // Live: /countryroads spawngate <true|false>, /countryroads spawngate radius <blocks>. crsupport/SpawnGate.
-    public boolean spawnGateNoWait = false;
-    public int spawnGateRadius = 256;
-    // FEATURE FLAG (default OFF; DECISIONS 2026-12-05 19:05, "Collingwood road: R1"). roadDestinations are lifted out of
+    public boolean spawnGateNoWait = true;
+    public int spawnGateRadius = 30_000_000;
+    // FEATURE FLAG (default ON; DECISIONS 2026-12-05 19:05, "Collingwood road: R1"). roadDestinations are lifted out of
     // Country Roads' obstacle oracle (a destination is the goal, not an obstacle), so the coarse route ignores the
     // destination's own buildings; at modded-town Fort Collingwood it ran through five of them. When true, the coarse route also
     // avoids the BUILDING pieces of the edge's two ends (every non-street, non-terminator piece; streets, squares and
-    // streetElements such as the fort gate stay passable; the dock exit cells are never avoided). Off until a fresh-world
-    // test sets the default; see docs/experiments/2026-12-05-modded-coast-and-entries.md. Takes effect on world (re)load.
-    public boolean destinationBuildingsAreObstacles = false;
+    // streetElements such as the fort gate stay passable; the dock exit cells are never avoided). On since MM-531 (the pack
+    // already ran with it on); see docs/experiments/2026-12-05-modded-coast-and-entries.md. Takes effect on world (re)load.
+    public boolean destinationBuildingsAreObstacles = true;
     // FEATURE FLAG (default ON, but it only acts on roadDestinations/roadTiers, so the default config stays stock).
     // Country Roads paints a road after a chunk's structures are placed and takes the highest solid block as ground, so a
     // connector over a destination's own pieces piled dirt path / packed mud on them (modded-town fort gates: 35 columns at 3
@@ -145,7 +150,7 @@ public final class CaravanConfig {
     // Jigsaw villages only. Not tradewind_cliff_villages: a rugged village's pieces are chunk slices of one planned blob (houses, terraces and
     // stairs cut across chunk borders), so dropping a slice leaves half houses and a slice cannot move; c-cliff 2026-12-16 lost most of the
     // waterfall village's houses that way. Cliff villages dock the road on their own StreetEnds gate (3.7.0) and keep the spare-all guard.
-    public List<String> villagesIntegrateIds = new ArrayList<>(List.of("minecraft:village_", "ctov:", "towns_and_towers:"));
+    public List<String> villagesIntegrateIds = new ArrayList<>(dev.connerward.caravanroads.crsupport.IntegrateIds.DEFAULT);
     // ROAD BUILDINGS (MM-D558, Conner 2026-12-16: no lone barns "in the middle of nowhere without being anchored to a road";
     // farmstead/RoadBuilding). A structure listed here (exact id of a jigsaw structure; its start pool's element is placed) never generates on
     // its own: keep its structure set empty (rustic-placement datapack). Instead every planned road offers a spot per roadAnchorEvery blocks
@@ -178,12 +183,60 @@ public final class CaravanConfig {
     // razed ruin still counts as a village for roads). No effect without canal-towns. Takes effect for villages scanned after a restart.
     public boolean oracleHonorsStartVeto = true;
 
+    // MM-D616 (default ON). 46 of the 86 villages the gen11 road plan expected in generated chunks do not exist: Country Roads' oracle asks
+    // Structure.findValidGenerationPoint on predicted terrain, real generation calls Structure.generate on real terrain through every mixin
+    // on it (tradewind-lib's start veto, Streams Reflowing's drop, razed overlay), and canal towns / windmill hills override generate so
+    // oracleHonorsStartVeto never applied to them. ON: before the oracle accepts a start it runs the same Structure.generate real generation
+    // runs, on real heights (no FastHeights), and a start that comes back INVALID is no village there, so a road is planned only to a village
+    // that will generate. Costs one full start layout per candidate on the scan thread. Takes effect for villages scanned after a restart.
+    public boolean oracleRunsRealGenerate = true;
+
+    // MM-D616 / MM-399 (default ON). Country Roads plans against a village's PREDICTED layout (findValidGenerationPoint on its estimated terrain) but the
+    // village that generates is Structure.generate on the real terrain; where the two differ the road docks on a street that is not there (gen11: 10 of 45
+    // arriving roads end 5-12 blocks short of the real street). ON: the footprint of a village (street bands, dock search, spared boxes) is built from
+    // the real Structure.generate start, so the road docks where the street will be. Costs one extra real start layout per village footprint, on the planner thread.
+    public boolean footprintFromRealGenerate = true;
+
+    // MM-D622 (default ON; Conner 2026-12-18: windmill hills and epic villages are "like canal villages which roads don't mess with"). A jigsaw town
+    // whose structure id starts with one of structuredTownIds is a structured town: its street pieces count as buildings (no road is painted on
+    // them, the dock search cannot cross them) and only its terminator pieces, the street ends, stay street, so a road ends at the town edge
+    // instead of running through it. See crsupport/StructuredTowns. Takes effect for villages scanned after a restart.
+    public boolean structuredTownsEndAtEdge = true;
+    public List<String> structuredTownIds = new ArrayList<>(dev.connerward.caravanroads.crsupport.StructuredTowns.DEFAULT);
+
     // Region pre-warm (default ON). Country Roads plans a whole region (an ~11x11 km village scan) inside a map-bin lock, so
     // every chunk worker that needs it waits for minutes. When a chunk within prewarmEdgeChunks of a region border is asked
     // about, the neighbouring regions on that side are computed ahead on prewarmThreads daemon thread(s). Takes effect live.
     public boolean prewarmRegions = true;
     public int prewarmEdgeChunks = 12;
     public int prewarmThreads = 1;
+
+    // Diagnostic (default OFF). Counts Country Roads' terrain-column work and logs one "[crplan-stats]" line every 30 s, and one
+    // "CR-EDGEHASH" line per planned edge (a hash of its route) so two runs can be compared edge by edge. crsupport/PlanStats.
+    public boolean plannerStats = false;
+
+    // Planner terrain columns (default ON; pure performance, same values as Country Roads' own). Country Roads prices one
+    // terrain column at ~2 ms (all 49 density levels of its 2x2 corner columns) and a whole 16x16 chunk fill at ~22 ms, and
+    // fills a chunk on its 2nd miss although most chunks need 2-10 columns. With this on: a non-lattice miss computes its whole
+    // 4x4-block noise cell in one pass (same corners, 16 columns), levels far below the neighbouring ground are not evaluated
+    // (re-done in full if the ground turns out lower), and a chunk is filled whole only after fastColumnsFillAfterCells cells
+    // of it are in use. fastColumnsVerify = number of cells to cross-check against Country Roads' own result, logged.
+    // crsupport/FastColumns, docs/experiments/2026-12-18-cr-planner-terrain-cost.md.
+    public boolean fastColumns = true;
+    public int fastColumnsFillAfterCells = 4;
+    public int fastColumnsVerify = 0;
+
+    // Saved site oracles (default ON; MM-383). Country Roads re-runs every village site search (its destinations) and every surface
+    // structure site search (its obstacles), all site rules included, over an ~11 km box per region on every boot, before the spawn
+    // area can generate. With this on, both answer sets are kept in <world>/data/caravanroads/oracle-<dim>.bin and a restart starts
+    // from them. The file is discarded (logged, then recomputed) when the world seed, the oracles' structure sets, the mods (ids,
+    // versions, jar files), the datapacks, or any config file whose name starts with one of villageOracleStoreConfigs changes.
+    // Saved every villageOracleStoreSaveSeconds and at server stop. crsupport/OracleStore, docs/experiments/2026-12-18-cr-plan-persist.md.
+    public boolean villageOracleStore = true;
+    public int villageOracleStoreSaveSeconds = 120;
+    public java.util.List<String> villageOracleStoreConfigs = new java.util.ArrayList<>(java.util.List.of(
+            "countryroads", "tradewind", "canal", "cliff", "ports", "harbor", "ctov", "towns", "lithostitched", "tectonic",
+            "vanilla_structures", "village", "structure", "civlayer-canals", "openloader", "paxi", "globalpacks"));
 
     // FEATURE FLAG — planner skip for Sable's sub-level storage (DECISIONS 2026-12-08 14:10 E). Sable keeps every physics
     // body (ships, ragdolls) as blocks in a "plot" grid far out in the overworld (origin ~20,480,000 / 20,480,000). A

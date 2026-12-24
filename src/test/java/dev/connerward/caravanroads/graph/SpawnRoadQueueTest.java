@@ -37,4 +37,17 @@ class SpawnRoadQueueTest {
         assertNull(q.poll());
         assertTrue(q.queuedEdges().isEmpty());
     }
+
+    @Test void slowChunkGoesToTheBackOfTheLineAndIsGivenUpAfterThreeRetries() {
+        SpawnRoadQueue q = new SpawnRoadQueue(0, 0, 100);
+        q.offer(List.of(new SpawnRoadQueue.EdgeIn("a", new int[]{0}, new int[]{0}, new long[]{c(0, 0), c(1, 0)})));
+        long slow = q.poll();
+        assertTrue(q.retry(slow));
+        assertEquals(c(1, 0), q.poll(), "the others go first");
+        for (int i = 1; i < SpawnRoadQueue.RETRIES; i++) { assertEquals(slow, q.poll()); assertTrue(q.retry(slow)); }
+        assertEquals(slow, q.poll());
+        assertFalse(q.retry(slow));
+        assertNull(q.poll());
+        assertEquals(2, q.totalChunks(), "a retry is not a new chunk");
+    }
 }

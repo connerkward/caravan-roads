@@ -3,8 +3,10 @@ package dev.connerward.caravanroads.graph;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -63,6 +65,17 @@ final class SpawnRoadQueue {
     Set<String> queuedEdges() { return queuedEdges; }
 
     Long poll() { return queue.poll(); }
+
+    /** Times one chunk is asked for again after its ticket ran out (MM-370). */
+    static final int RETRIES = 3;
+    private final Map<Long, Integer> retried = new HashMap<>();
+
+    /** A chunk that was not ready in time goes to the back of the line, at most {@link #RETRIES} times. Returns false once it is given up. */
+    boolean retry(long chunk) {
+        if (retried.merge(chunk, 1, Integer::sum) > RETRIES) return false;
+        queue.add(chunk);
+        return true;
+    }
 
     int queued() { return queue.size(); }
 

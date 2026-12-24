@@ -24,6 +24,8 @@ neoForge {
 dependencies {
     // Country Roads is not on a Maven repo. Compile-only: the server installs the same jar.
     compileOnly files('libs/countryroads-1.0.0-beta.10-1.21.1-neoforge.jar')
+    // Map Atlases 7.0.1 (+ Moonlight, its library): OPTIONAL at runtime, only the client road overlay (atlas.client.AtlasHooks, loaded only when map_atlases is).
+    compileOnly files('libs/map_atlases-1.21-7.0.1-neoforge.jar', 'libs/moonlight-1.21.1-3.9.2-neoforge.jar')
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
 }

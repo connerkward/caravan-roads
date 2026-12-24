@@ -149,8 +149,14 @@ public final class CaravanGraphState extends SavedData {
         return existing;
     }
 
+    /** MM-434: an edge from a node to itself is not a road (it has no other end); the graph refuses it on write and drops it on load. */
+    public static boolean isSelfLoop(EdgeRecord e) {
+        return e != null && SelfLoops.is(e.nodeA, e.nodeB);
+    }
+
     /** Insert or replace an edge; a re-plan never turns a PAINTED edge back into a planned one ({@link ReplanRule}). */
     public synchronized EdgeRecord upsertEdge(EdgeRecord e) {
+        if (isSelfLoop(e)) return e;   // MM-434: never stored (two villages of one chunk share one node id); callers keep working with the record they built
         EdgeRecord existing = edges.get(e.id);
         if (existing != null && ReplanRule.keepExisting(existing.status, existing.kind, e.status, e.kind)) return existing;
         paint.remove(e.id);
@@ -185,11 +191,14 @@ public final class CaravanGraphState extends SavedData {
         for (Tag tag : t.getList("nodes", Tag.TAG_COMPOUND)) {
             NodeRecord n = NodeRecord.load((CompoundTag) tag); s.nodes.put(n.id, n);
         }
-        for (Tag tag : t.getList("edges", Tag.TAG_COMPOUND)) {
-            EdgeRecord e = EdgeRecord.load((CompoundTag) tag); s.edges.put(e.id, e); s.index(e);
-        }
+        List<EdgeRecord> saved = new ArrayList<>();
+        for (Tag tag : t.getList("edges", Tag.TAG_COMPOUND)) saved.add(EdgeRecord.load((CompoundTag) tag));
+        List<EdgeRecord> kept = SelfLoops.withoutSelfLoops(saved, x -> x.nodeA, x -> x.nodeB);   // MM-434: saved by 3.12.2 and earlier
+        s.droppedSelfLoops = saved.size() - kept.size();
+        for (EdgeRecord e : kept) { s.edges.put(e.id, e); s.index(e); }
         CompoundTag st = t.getCompound("stops");
         for (String edgeId : st.getAllKeys()) {
+            if (!s.edges.containsKey(edgeId)) continue;   // stops of a dropped self-loop
             List<Stop> list = new ArrayList<>();
             for (Tag tag : st.getList(edgeId, Tag.TAG_COMPOUND)) {
                 CompoundTag c = (CompoundTag) tag;
@@ -197,8 +206,15 @@ public final class CaravanGraphState extends SavedData {
             }
             s.edgeStops.put(edgeId, list);
         }
+        if (s.droppedSelfLoops > 0) {
+            dev.connerward.caravanroads.CaravanRoads.LOG.warn("CR-GRAPH dropped {} self-loop edge(s) (nodeA == nodeB) on load (MM-434)", s.droppedSelfLoops);
+            s.setDirty();
+        }
         return s;
     }
+
+    /** Self-loop edges dropped by {@link #load}; for the log line and tests. */
+    public transient int droppedSelfLoops;
 
     @Override
     public CompoundTag save(CompoundTag t, net.minecraft.core.HolderLookup.Provider registries) {

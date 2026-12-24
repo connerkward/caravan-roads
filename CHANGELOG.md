@@ -1,5 +1,151 @@
 # Changelog
 
+## 3.12.4 - 2026-12-21 - no road fallback for a village the real check dropped (MM-497); no self-loop edge in the graph (MM-434)
+
+- MM-497: Country Roads' `pickFallback` threw NullPointerException in `root()` for an edge naming a village the oracle no longer holds. The real-generation check
+  replaces or drops a village in the oracle memo after an edge to it was chosen and cached (gen12: "real generation refuses windmill_hill at chunk [103, 10]", then
+  12 "Fallback for road ... failed" for edges naming that windmill_hill). `RoadNetworkFallbackGuardMixin` answers "no fallback" for such an edge (a road to a
+  village real generation does not build has nothing to fall back from) and logs `CR-FALLBACK skipped`.
+- MM-434: node ids are `cr:<start chunk>`, so two villages of different structure sets at one chunk (windmill_hill and ctov village_plains_fortified at [103, 10]) got one
+  node id and Country Roads planned a road between them: a self-loop edge. `CaravanHooks.onPlanReady`, `CaravanGraphState.upsertEdge` and `demandSpur` now refuse it, and
+  `CaravanGraphState.load` drops one saved by 3.12.2 or earlier (log `CR-GRAPH dropped`). Country Roads still plans that zero-length road itself; only the graph refuses it.
+
+## 3.12.1 - 2026-12-19 - road plans can no longer hang or overflow chunk generation (gen12 stall)
+
+- Country Roads' `planRaw` walks `trunkDeps` recursively before it registers the edge's future. A non-primary edge depends on every edge of the region list, and that list
+  and `isPrimary` are cached apart while the village oracle changes (the real check drops villages), so two such edges could depend on each other: one thread recursed
+  until StackOverflowError (4903 times in gen12), two threads registered half the cycle each and waited on each other with nothing queued. Every `plansNear` join then
+  waited for ever and Chunky stopped at 6475 chunks for 8 hours.
+- `trunkDeps` now returns only primary edges, and a primary edge only strictly shorter ones (a DAG whatever the caches hold; no change where they agree).
+- A `planRaw` that throws after registering its future un-registers it and completes it with "no road"; `plansNear` and `CrAccess.demandEdge` wait at most
+  `-Dcaravanroads.planWaitMs` (10 min) per plan, then the plan is "no road here" instead of a hung worker.
+
+## 3.12.0 - 2026-12-18 - chunk generation never waits for the road scan (MM-D637)
+
+- `spawnGateNoWait` defaults to true and `spawnGateRadius` to 30,000,000 blocks (the whole world): `plansReady` answers "not ready" at once for any chunk whose
+  region plans are not computed yet, the plans are computed in the background (`caravanroads-spawngate`), and the chunk generates with its camp skipped and its
+  roads deferred; Country Roads' retrofit paints them in when the plans are done. Before, a fresh world held its first chunks until the oracle scan reached them
+  (40 min in the gen11-clone runs). An existing `countryroads-caravan.json` keeps its own values.
+
+## 3.11.4 - 2026-12-18 - one real layout per village: the verdict check keeps it, the footprint reads it, a restart generates nothing (MM-399)
+
+- 3.11.3 ran `Structure.generate` a second time per village for the footprint. Now the real-generation check keeps the valid start it already built
+  (vanilla `StructureStart` NBT) in a fourth `OracleStore` table, `layout`, saved with the verdicts and the same fingerprint. `VillageOracle.footprint` reads
+  that saved start (`StructureStart.loadStaticStart`) and builds the footprint from its pieces; only a village the check never saw (or an unreadable entry)
+  generates once, and keeps the result. The first save after this change discards a 3.11.3-or-earlier store (new table in the fingerprint).
+
+## 3.11.3 - 2026-12-18 - a village's footprint is the real start's, so the road docks where the street is (MM-D616, MM-399)
+
+- Country Roads docks a road on a street-band column of the village's PREDICTED layout (`findValidGenerationPoint` under FastHeights). The village
+  that generates is `Structure.generate` on real terrain. gen11: the planned road of ctov small plains (96,-184) ends at 1578,-2991, 8 blocks
+  short of the real `roads/terminator` at 1570; another stops 12 short of `t_2`; 10 of 45 arriving roads end 5 to 12 blocks short of the real street.
+  `VillageOracleVetoMixin` now runs the real `Structure.generate` before a footprint is built (outside FastHeights, same call as the oracle check) and
+  `VillageOracleTownMixin` builds the footprint (street bands, dock search, spared boxes) from those pieces. Log: `CR-FOOTPRINT chunk ...: real start N pieces,
+  predicted M pieces, K real boxes also in the prediction`. New config `footprintFromRealGenerate` (default on); a village whose real start is invalid keeps its prediction.
+
+## 3.11.2 - 2026-12-18 - a road that drops into water is bridged, not graded down the lake bed (MM-D616, MM-400)
+
+- A painted road whose next column is a floor 2-4 blocks lower with water over it failed the walk as a STEP, and the STEP repair regraded toward the lake
+  bed, so the road ended underwater (gen11: Solford-Galwick, Hwahae-Sol Green, Byeolhaven-Saeri, Gomfell-Solgard, Hanton-Han Fold). `RoadRepair.step` now
+  recognises a drop onto a submerged floor and lays the deck (same builder as a GAP) from the last dry floor to the next dry floor on the polyline;
+  a floor under water does not end the run. Drops on dry land are still regraded. Tests: `aRoadThatDropsIntoALakeIsBridgedToTheFarShoreNotGradedDownTheBed`,
+  `aDropOnDryLandIsStillRegraded`.
+
+## 3.11.1 - 2026-12-18 - the oracle's real-generation check is cheap: kept road nodes only, after the edges are chosen, on the scan pool, saved (MM-D616)
+
+- 3.10.x ran `Structure.generate` for every candidate village the oracle accepted, on the scan thread: a 4 GB gen11 clone had 13 villages accepted after
+  20 minutes and its chunk loads timed out. Now `RoadNetworkRealCheckMixin` hooks `computeRegion`: after the region's edges are chosen, the villages that
+  are endpoints of those edges are checked (`Structure.generate`, real heights) on Country Roads' own scan pool (`VillageOracleScanAccess`); a refused
+  village is replaced by what real generation keeps at its chunk (the set's entries in Country Roads' order: the next valid start, or nothing), the
+  edges are chosen again without it (up to 8 rounds). Candidates that no edge keeps are never checked.
+- **Saved.** The verdicts are a third table (`real`) of the oracle store, with the same fingerprint (mods, configs, datapacks); a restart seeds the
+  corrected answers and the verdicts and checks nothing.
+- Log, per region: `CR-ORACLE region rx,rz: N kept villages checked against real generation (M saved verdicts reused), R replaced or dropped, T ms; total ...`.
+- The per-entry refusals in `tryGenerate` and the `accepts` line are gone.
+
+## 3.11.0 - 2026-12-18 - windmill hills and epic villages are structured towns: roads end at their edge (MM-D622, supersedes the 3.10.0 integrate entry)
+
+- Conner (MM-D622): "windmill hills and epic villages add to list like canal villages which roads don't mess with". `villagesIntegrateIds` is back to
+  `minecraft:village_`, `ctov:`, `towns_and_towers:`: their houses are not moved for a road.
+- **`structuredTownsEndAtEdge` (default on), `structuredTownIds`** (`tradewind_canal_villages:windmill_hill`, `tradewind_epic:`; `crsupport/StructuredTowns`).
+  A structured jigsaw town gets what canal towns get from their gates: its street boxes become building boxes in the oracle footprint
+  (`VillageOracleTownMixin`: the dock search cannot cross them, no road column is kept on them) and in the paint-time real-start boxes
+  (`RealStarts`), and only its gate pieces (terminators, the street ends) stay street, so Country Roads docks on a terminator and the road stops at the
+  town edge instead of snaking through the streets (gen11 windmill hill -39,-81: red road loops between the houses; 227 road columns on hill buildings).
+  A town without a terminator keeps its footprint (log line). Test `VillageIntegrateIdsTest`.
+
+## 3.10.3 - 2026-12-18 - the oracle's real-generation check runs only on starts the cheap test accepted; repair waits up to 1500 sweeps (MM-D616)
+
+- 3.10.2 on a 4 GB gen11 clone: the oracle ran `Structure.generate` for every set entry of every candidate chunk, the scan thread burned 435% CPU for 15 minutes
+  with ~100 refusals per two minutes, and the traversal's chunk loads timed out (252 of 302) behind it. The check now sits at the RETURN of
+  `tryGenerate` and runs only when the old test says "village": entries the cheap test rejects cost nothing more than before.
+- A deck repair that waits for chunks gives up after 1500 sweeps (about 25 minutes), not 200: with 40 walks queued the traversal's probe slots (16) are
+  taken and a repair's own load can starve for minutes (Narastead -> Dalwick gave up after 200).
+
+## 3.10.2 - 2026-12-18 - a half-built bridge no longer blocks its own repair; the oracle logs its accepted villages (MM-D616)
+
+- **Deck repair leaves posts and rails alone.** The first in-game run of 3.10.1 on a gen11 clone got past the unloaded-chunk wait and then stopped at
+  `not repairable (GAP): a built block over the deck at -998,72,958`: the gap is a Country Roads bridge with its stripped-log posts and fences
+  standing and the planks missing between them. The 3-wide repair deck now writes the side columns only where they are open or water (never over a post or
+  under a rail); the middle column, the one the walk needs, stays mandatory. Test `railsAndPostsOnTheSideOfTheDeckDoNotBlockTheRepair`.
+- `CR-ORACLE accepts <id> at chunk [x, z]`: the oracle's final answer per set chunk, so `oracle_check.py` can compare accepted villages with the world.
+
+## 3.10.1 - 2026-12-18 - refusal log cap 20000 (3.10.0 capped at 200, too few to compare with a whole region scan)
+
+## 3.10.0 - 2026-12-18 - the village oracle runs real generation; epic villages and windmill hills get their road corridor cleared (MM-D616, MM-D618)
+
+- **`oracleRunsRealGenerate` (default on).** gen11: 46 of the 86 villages the road plan expected in generated chunks do not exist, and 44 of 76 road
+  ends lie at such a place (docs/experiments/2026-12-18-road-issues.md). Country Roads' `VillageOracle.tryGenerate` asked
+  `Structure.findValidGenerationPoint` on predicted terrain; real generation calls `Structure.generate` on real terrain through every mixin on it, and
+  canal towns and windmill hills override `generate`, so the start veto of 3.4 never applied to them. `VillageOracleVetoMixin` now runs the same
+  `Structure.generate` (real heights, no FastHeights, one at a time) before the oracle accepts a start; an INVALID start returns null, which is what
+  `ChunkGenerator.tryGenerateStructure` does (try the set's next entry). Log: `CR-ORACLE real generation refuses <id> at chunk [x, z]` (first 20000).
+  Costs one start layout per candidate on the scan thread; the saved oracle store (3.9.0) is discarded by the version change and rebuilt.
+- **`villagesIntegrateIds`** now also lists `tradewind_epic:` and `tradewind_canal_villages:windmill_hill` (`crsupport/IntegrateIds`, test
+  `VillageIntegrateIdsTest`): 227 road columns lay on windmill-hill buildings in gen11 because their road corridor was never cleared at structure
+  start. Mill pieces are not pool elements and stay where they are. Cliff villages, port towns and canal towns stay out.
+
+## 3.9.2 - 2026-12-18 - a bridge repair that meets an unloaded chunk waits for it instead of giving up (MM-D616)
+
+- **Broken bridges stayed broken.** `RoadRepair.gap` (a deck over water) needs every column of the run. The checker built its repair world with a
+  load budget of 0, so a run that crossed a chunk that was not loaded at that instant ended as a final `not repairable (GAP): run reaches an
+  unloaded column`, and the next try was an hour later (`traversalRecheckTicks`) with the same budget of 0. gen11 (2026-12-18): 5 such lines, and
+  the GAP edges they belong to (Thalfell -> Ara Fold at -999,958; Narastead -> Dalwick at 2162,-595; Halwood -> Byeolholt; Handal Palisade -> Gomdal)
+  still have no deck although every chunk of their run is generated. Now a repair that needs an unloaded column returns `Result.waiting`; the
+  checker gives it the same load-from-disk budget the walk has (never generates), keeps the edge queued and retries each sweep, up to 200 sweeps
+  (~3 minutes) before the old log line and an hour's rest. Same for the step repair's "previous column not loaded".
+
+## 3.9.0 - 2026-12-18 - saved site oracles: a restart no longer re-runs Country Roads' village and structure site searches (MM-383)
+
+- **`villageOracleStore` (default on).** Country Roads' `VillageOracle` (which villages exist: the road destinations) and `StructureOracle`
+  (which other surface structures stand where: the obstacles) keep their answers only in memory, so every boot re-ran every candidate
+  start's `findValidGenerationPoint` with all of the pack's site rules over ~11 km per region (gen11 restart: 13 min on the scan thread). Both
+  memos are now saved to `<world>/data/caravanroads/oracle-<dim>.bin` (every `villageOracleStoreSaveSeconds`, 120, and at server stop; temp file,
+  fsync, atomic rename) and seed the oracles when the road network is created. The file is discarded with a log line naming the part that
+  changed when the world seed, the oracles' set lists, the mods (ids, versions, jar name/size/mtime), the datapacks (selected ids, world and
+  global datapack folders, kubejs), or any config file whose name starts with one of `villageOracleStoreConfigs` changes; an unreadable file
+  is logged and ignored. Test world: a recompute after a config change gives the same answers as the saved file (1,373 of 1,373 village
+  answers, 3,059 of 3,059 structure answers) and the same routes (113 of 113 edge hashes). Edge plans are not saved (see the experiment).
+  `docs/experiments/2026-12-18-cr-plan-persist.md`; `tools/crplan/oracle_store.py` dumps and diffs store files.
+## 3.8.1 - 2026-12-18 - traversal checker never stalls the tick (MM-389)
+
+- **Traversal chunk loads are asynchronous and never generate.** The checker used to load a road chunk with a blocking
+  `getChunk(FULL)` on the server thread. When a neighbour of that chunk was not fully generated, the load turned into
+  worldgen and the tick waited for it (60 s and 103 s stalls on gen11, player kicked). Now the stored statuses of the chunk
+  and its 8 neighbours are read off-thread, a chunk whose load would generate is skipped (edge stays unchecked until a
+  player loads it), and the others are loaded through a short ticket while the walk waits a sweep. Verdicts unchanged
+  for fully generated chunks. `/caravanroads broken` prints load counters. `docs/experiments/2026-12-18-cr-traversal-async.md`.
+
+## 3.8.0 - 2026-12-18 - planner terrain columns: `fastColumns` (16% less planner CPU, same roads); `plannerStats`
+
+- **`fastColumns` (default on).** Country Roads' planner spends ~93% of its time in terrain noise. A non-lattice column miss now computes its
+  whole 4x4 noise cell in one pass, levels far under the neighbouring ground are skipped (redone in full when the ground is lower), and a
+  chunk is filled whole only after 4 of its cells are in use (`fastColumnsFillAfterCells`). Values equal Country Roads' own: 91 of 91 edge
+  routes hash-identical on a test lean world, 9,510 columns cross-checked (`fastColumnsVerify`), planner CPU 648.6 s -> 543.6 s for the
+  same 95 edges. `docs/experiments/2026-12-18-cr-planner-terrain-cost.md`.
+- **`plannerStats` (default off).** `[crplan-stats]` counter line every 30 s, `CR-EDGEHASH` per planned edge, per-chunk column histogram.
+  `tools/crplan/` holds the jstack sampler and classifier.
+
 ## 3.7.2 - 2026-12-17 - road buildings (`roadAnchorStructures`): the barn only beside a road; shadowed-datapack warning (MM-D558)
 
 - **Road buildings.** A structure listed in `roadAnchorStructures` (the pack lists only `create_rustic_structures:rustic_barn`) never

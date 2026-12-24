@@ -36,10 +36,22 @@ public abstract class VillageOracleTownMixin {
 
     @Unique private static final ThreadLocal<List<?>> CARAVANROADS$PIECES = new ThreadLocal<>();
 
-    @Inject(method = "lambda$footprint$11", at = @At("RETURN"))
+    @Inject(method = "lambda$footprint$11", at = @At("RETURN"), cancellable = true)
     private static void caravanroads$pieces(Structure s, Structure.GenerationContext ctx, CallbackInfoReturnable<List<?>> cir) {
+        List<?> real = dev.connerward.caravanroads.crsupport.RealPieces.take(ctx.chunkPos().toLong());
+        if (real != null) {
+            int same = 0;
+            for (Object r : real) {
+                var rb = ((net.minecraft.world.level.levelgen.structure.StructurePiece) r).getBoundingBox();
+                for (Object q : cir.getReturnValue()) if (((net.minecraft.world.level.levelgen.structure.StructurePiece) q).getBoundingBox().equals(rb)) { same++; break; }
+            }
+            if (CARAVANROADS$LOGGED.incrementAndGet() <= 400)
+                CaravanRoads.LOG.info("CR-FOOTPRINT chunk {}: real start {} pieces, predicted {} pieces, {} real boxes also in the prediction", ctx.chunkPos(), real.size(), cir.getReturnValue().size(), same);
+            cir.setReturnValue(real);
+        }
         CARAVANROADS$PIECES.set(cir.getReturnValue());
     }
+    @Unique private static final java.util.concurrent.atomic.AtomicInteger CARAVANROADS$LOGGED = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
      * A port town (ports-mod): its street pieces leave the footprint's {@code others} (they are boxes round the street polyline, and a
@@ -74,13 +86,50 @@ public abstract class VillageOracleTownMixin {
         return aug;
     }
 
+    /**
+     * MM-D622: a structured jigsaw town (windmill hill, epic village). Every street box becomes an ordinary building box (the dock search cannot
+     * cross it, no road is painted on it) except the gate pieces (terminators), which stay street; the street band shrinks to the gate pieces'
+     * columns, so Country Roads docks on a terminator and the road ends at the town edge. A town without a terminator keeps its footprint.
+     */
+    @Unique
+    private static VillageOracle.Footprint caravanroads$structured(VillageOracle.Village v, VillageOracle.Footprint f, List<?> pieces) {
+        List<BoundingBox> gates = new ArrayList<>();
+        for (Object p : pieces)
+            if (p instanceof net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece pe
+                    && dev.connerward.caravanroads.crsupport.StructuredTowns.isGate(pe.getElement().toString())) gates.add(pe.getBoundingBox());
+        LongOpenHashSet cols = new LongOpenHashSet(), paint = new LongOpenHashSet();
+        StreetBandsAccess old = (StreetBandsAccess) (Object) f.bands();
+        for (long k : old.caravanroads$cols()) if (caravanroads$inAny(gates, k)) cols.add(k);
+        for (long k : old.caravanroads$paint()) if (caravanroads$inAny(gates, k)) paint.add(k);
+        if (cols.isEmpty()) {
+            CaravanRoads.LOG.info("CR-TOWN {} (structured town): no gate band, footprint unchanged ({} gate pieces)", v.pos().toShortString(), gates.size());
+            return f;
+        }
+        List<BoundingBox> streets = new ArrayList<>(), others = new ArrayList<>(f.others());
+        for (BoundingBox b : f.streets()) (gates.contains(b) ? streets : others).add(b);
+        CaravanRoads.LOG.info("CR-TOWN {} (structured town): {} gate piece(s), {} gate columns, {} building boxes (was {})", v.pos().toShortString(), gates.size(), cols.size(),
+                others.size(), f.others().size());
+        return new VillageOracle.Footprint(f.pieces(), streets, StreetBandsAccess.caravanroads$create(cols, paint), others, f.doorWalks(), f.doorCols());
+    }
+
+    @Unique
+    private static boolean caravanroads$inAny(List<BoundingBox> boxes, long packed) {
+        int x = (int) (packed >> 32), z = (int) packed;
+        for (BoundingBox b : boxes) if (x >= b.minX() && x <= b.maxX() && z >= b.minZ() && z <= b.maxZ()) return true;
+        return false;
+    }
+
     @Inject(method = "lambda$footprint$14", at = @At("RETURN"), cancellable = true)
     private void caravanroads$town(VillageOracle.Village v, Long key, CallbackInfoReturnable<VillageOracle.Footprint> cir) {
         List<?> pieces = CARAVANROADS$PIECES.get();
         CARAVANROADS$PIECES.remove();
         CaravanConfig cfg = CaravanConfig.get();
-        if (pieces == null || !(cfg.roadsEndAtGates || cfg.villageStreetsAreRoad || cfg.portTownGates || cfg.streetEndsDock)) return;
+        if (pieces == null || !(cfg.roadsEndAtGates || cfg.villageStreetsAreRoad || cfg.portTownGates || cfg.streetEndsDock || cfg.structuredTownsEndAtEdge)) return;
         VillageOracle.Footprint f = cir.getReturnValue();
+        if (f != null && cfg.structuredTownsEndAtEdge && dev.connerward.caravanroads.crsupport.StructuredTowns.matches(String.valueOf(v.structure()), cfg.structuredTownIds)) {
+            cir.setReturnValue(caravanroads$structured(v, f, pieces));
+            return;
+        }
         TownRoads.Town t = cfg.portTownGates ? TownRoads.readPort(pieces) : null;
         if (t == null && (cfg.roadsEndAtGates || cfg.villageStreetsAreRoad)) t = TownRoads.read(pieces, cfg.roadsEndAtGates, cfg.villageStreetsAreRoad);
         if (t == null && cfg.streetEndsDock) t = TownRoads.readStreetEnds(pieces);

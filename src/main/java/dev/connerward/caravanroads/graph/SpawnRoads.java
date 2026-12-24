@@ -60,7 +60,7 @@ public final class SpawnRoads {
     private final int radius, maxInFlight, timeout;
     private final Map<Long, Integer> inFlight = new LinkedHashMap<>();
     private CompletableFuture<Integer> seeding;
-    private int tick, chunksDone, timeouts, idleScans;
+    private int tick, chunksDone, timeouts, givenUp, idleScans;
     private final long startNanos = System.nanoTime();
     private boolean finished;
 
@@ -183,7 +183,7 @@ public final class SpawnRoads {
             if (ready || late) {
                 src.removeRegionTicket(TICKET, cp, 0, cp);
                 it.remove();
-                if (ready) chunksDone++; else timeouts++;
+                if (ready) chunksDone++; else { timeouts++; if (!queue.retry(c)) givenUp++; }   // MM-370: a slow chunk is asked for again
             }
         }
         while (inFlight.size() < maxInFlight) {
@@ -214,9 +214,9 @@ public final class SpawnRoads {
                 if (e != null && e.status == EdgeStatus.PAINTED) painted++;
             }
         }
-        LOG.info("spawn roads {}: {} s, edges {} ({} painted), chunks {}/{} generated, {} in flight, {} timed out",
+        LOG.info("spawn roads {}: {} s, edges {} ({} painted), chunks {}/{} generated, {} in flight, {} timed out, {} given up",
                 what, (System.nanoTime() - startNanos) / 1_000_000_000L, taken, painted, chunksDone, queue.totalChunks(),
-                inFlight.size(), timeouts);
+                inFlight.size(), timeouts, givenUp);
     }
 
     private void releaseAll() {

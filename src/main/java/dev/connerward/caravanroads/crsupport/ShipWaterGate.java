@@ -33,7 +33,7 @@ public final class ShipWaterGate {
     private ShipWaterGate() {}
 
     /**
-     * SHIP_WATER_GATE_ENABLED (flag, default OFF): roads avoid Small Ship water instead of bridging it. Off because it is
+     * SHIP_WATER_GATE_ENABLED (flag, default ON): roads avoid Small Ship water instead of bridging it. Off because it is
      * a trial for the H1 comparison (rerouted roads vs tall-arch / drawbridge bridges), not a decided feature;
      * {@code -Dcaravanroads.shipWaterGate=true} or {@code /countryroads shipgate true}.
      */

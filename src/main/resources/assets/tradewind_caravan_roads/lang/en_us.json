@@ -1,0 +1,13 @@
+{
+  "key.tradewind_caravan_roads.atlas": "Show / hide roads on the atlas",
+  "key.categories.tradewind_caravan_roads": "Caravan Roads",
+  "tradewind_caravan_roads.atlas.on": "Roads: On",
+  "tradewind_caravan_roads.atlas.off": "Roads: Off",
+  "tradewind_caravan_roads.atlas.legend.road": "Road",
+  "tradewind_caravan_roads.atlas.legend.planned": "Planned road",
+  "tradewind_caravan_roads.atlas.legend.sea": "Sea route",
+  "tradewind_caravan_roads.atlas.kind.town": "Village",
+  "tradewind_caravan_roads.atlas.kind.port": "Port",
+  "tradewind_caravan_roads.atlas.kind.stop": "Stop",
+  "tradewind_caravan_roads.atlas.empty": "No roads recorded yet"
+}

@@ -99,6 +99,9 @@ public final class InjectionBridgeImpl implements InjectionBridge {
      *  Returns the persisted edge id, or null if routing failed (no path, or no RoadNetwork for
      *  this level — off-dimension/disabled). */
     private static String demandSpur(ServerLevel level, CaravanGraphState g, NodeRecord a, NodeRecord b) {
+        if (a.id.equals(b.id)) {
+            return null;   // MM-434: no road from a node to itself
+        }
         RoadNetwork net = RoadNetwork.get(level);
         if (net == null) {
             return null;
